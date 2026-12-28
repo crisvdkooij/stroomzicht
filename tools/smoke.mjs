@@ -1,43 +1,82 @@
-// Klikt door alle weergaven en bedieningen heen en meldt scriptfouten.
+// Loopt alle knoppen na in een echte browser. Gebruik: node tools/smoke.mjs
 import { createRequire } from 'node:module';
-import fs from 'node:fs';
-import path from 'node:path';
-const require = createRequire(import.meta.url);
-const { chromium } = require('playwright');
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const d3 = fs.readFileSync(path.join(root, 'node_modules/d3/dist/d3.min.js'), 'utf8');
-const b = await chromium.launch();
-const page = await (await b.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
-const errs = [];
-page.on('pageerror', e => errs.push(String(e)));
-await page.route('**/*', r => { const u = r.request().url(); if (u.startsWith('file:')) return r.continue(); if (u.includes('d3.min.js')) return r.fulfill({ body: d3, contentType: 'text/javascript' }); return r.abort(); });
-await page.goto('file://' + path.join(root, 'index.html'));
-await page.waitForFunction(() => window.NK_APP);
-const click = async sel => { await page.click(sel); await page.waitForTimeout(40); };
-const log = [];
-for (const v of ['thuis', 'bedrijf', 'opwek', 'regio', 'expert']) {
-  await click(`[data-act="view"][data-v="${v}"]`);
-  for (const sel of await page.$$eval('#ask [data-act]', els => els.map(e => `#ask [data-act="${e.dataset.act}"][data-v="${e.dataset.v}"]`))) {
-    await click(sel);
-    log.push(v + ' ' + sel.slice(5) + ' → ' + await page.$eval('#maptitle b', e => e.textContent) + ' | ' + await page.$eval('#legend .lbl', e => e.textContent));
-  }
-  if (await page.$('#pw')) for (const val of ['0', '300', '620', '900', '1000']) { await page.fill('#pw', val).catch(async () => { await page.$eval('#pw', (e, x) => { e.value = x; e.dispatchEvent(new Event('input', { bubbles: true })); }, val); }); log.push(v + ' pw ' + val + ' → ' + await page.$eval('#conn', e => e.textContent)); }
-  for (const lv of ['ehs', 'hs', 'ms', 'ls', 'keten']) await click(`[data-act="level"][data-v="${lv}"]`);
-  for (const y of ['2029', '2033', '2026']) await page.$eval('#year', (e, x) => { e.value = x; e.dispatchEvent(new Event('input', { bubbles: true })); }, y);
-  for (const id of ['l-lines', 'l-stations', 'l-projects', 'l-queue', 'l-operators', 'l-labels']) await click('#' + id);
-  await click('#legend [data-act="hide"][data-v="0"]'); await click('#legend [data-act="hide"][data-v="0"]');
-  if (await page.$('#pat')) { await click('#pat'); await click('#pat'); }
-  await page.mouse.move(720, 500); await page.mouse.click(720, 500); await page.waitForTimeout(60);
-  log.push(v + ' klik → ' + await page.$eval('#panel h2', e => e.textContent) + ' | ' + (await page.$eval('#panel .verdict h3', e => e.textContent).catch(() => 'geen oordeel')));
-  for (const sel of ['#panel [data-act="year"][data-v="2031"]', '#panel [data-act="goto"]', '#panel [data-act="unsel"]', '#panel tr[data-act]', '#panel [data-act="sort"][data-v="q"]', '#panel [data-act="more"]']) if (await page.$(sel)) await click(sel);
+const { chromium } = createRequire(import.meta.url)('playwright');
+const URL0 = new URL('../index.html', import.meta.url).href, b = await chromium.launch();
+let ok = 0, mis = 0;
+const check = (n, v, extra = '') => { if (v) ok++; else { mis++; console.log('✗', n, extra); } };
+async function open(hash = '', o = {}) {
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', ...o }), p = await ctx.newPage(); p.fouten = []; p.verzoeken = [];
+  p.on('pageerror', e => p.fouten.push(e.message)); p.on('console', m => { if (m.type() === 'error') p.fouten.push(m.text()); }); p.on('request', r => { if (/^https?:/.test(r.url())) p.verzoeken.push(r.url()); });
+  await p.goto(URL0 + (hash ? '#' + hash : '')); await p.waitForFunction(() => document.documentElement.dataset.klaar); await rust(p); return p;
 }
-await click('[data-act="view"][data-v="expert"]'); await click('#ask [data-act="metric"][data-v="belasting"]');
-for (const h of ['3', '13', '19']) { await page.$eval('#hour', (e, x) => { e.value = x; e.dispatchEvent(new Event('input', { bubbles: true })); }, h); log.push('uur ' + h + ' → ' + await page.$eval('#legend', e => e.textContent.replace(/\s+/g, ' ').slice(0, 90))); }
-await page.selectOption('#cat', 'hs');
-await page.fill('#q', 'zwol'); await page.waitForTimeout(60); await page.keyboard.press('Enter'); await page.waitForTimeout(900);
-log.push('zoek → ' + await page.$eval('#panel h2', e => e.textContent));
-await click('#play'); await page.waitForTimeout(2200); await click('#play');
-await click('[data-act="zoom"][data-v="1.6"]'); await click('[data-act="fit"]');
-console.log(log.join('\n'));
-console.log(errs.length ? 'FOUTEN:\n' + errs.join('\n') : '\ngeen scriptfouten');
-await b.close();
+const rust = async p => { await p.waitForTimeout(160); await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))); };
+const act = async (p, s) => { await p.locator(s).first().click(); await rust(p); };
+const txt = (p, s) => p.locator(s).first().innerText();
+const st = (p, f) => p.evaluate(f);
+const adres = p => p.evaluate(() => location.hash);
+const klaar = (p, n) => { check(n + ': geen fouten', !p.fouten.length, p.fouten.join(' | ')); check(n + ': geen externe verzoeken', !p.verzoeken.length, p.verzoeken.join(' ')); return p.context().close(); };
+
+const delen = [];
+const deel = f => delen.push(f().catch(e => { mis++; console.log('✗ afgebroken:', e.message.split('\n')[0]); }));
+/* ---------- desktop ---------- */
+deel(async () => {
+  const p = await open(); check('start in Bedrijf', (await txt(p, '#ask h1')).includes('mijn bedrijf')); check('start zonder gekozen plek', await st(p, () => stroomzicht.state.sel === null)); check('adres', await adres(p) === '#bedrijf');
+  for (const [v, t] of [['thuis', 'thuis'], ['opwek', 'invoeden'], ['regio', 'knelt'], ['expert', 'Elk netvlak'], ['bedrijf', 'bedrijf']]) { await act(p, `#views [data-v="${v}"]`); check('weergave ' + v, (await txt(p, '#ask h1')).includes(t) && (await adres(p)).startsWith('#' + v)); }
+  // vermogen: schuif, typen, eenheid, voorbeelden
+  await p.locator('#pw').fill('1000'); await rust(p); check('schuif tot 300 MW', (await txt(p, '#leg h2')).startsWith('300')); check('aansluiting volgt', (await txt(p, '#conn')).includes('extra-hoogspanningsnet')); await p.locator('#pw').dispatchEvent('change'); await rust(p);
+  await p.locator('#pwt').fill('2,5'); await p.locator('#pwt').press('Enter'); await rust(p); check('typen met komma', await st(p, () => stroomzicht.state.power === 2.5));
+  await p.locator('#pwt').fill('9999'); await p.locator('#pwt').press('Enter'); await rust(p); check('te groot wordt begrensd', await st(p, () => stroomzicht.state.power === 300)); check('melding bij te groot', (await txt(p, '#toast')).includes('60'));
+  await p.locator('#pwt').fill('onzin'); await p.locator('#pwt').press('Enter'); await rust(p); check('onzin verandert niets', await st(p, () => stroomzicht.state.power === 300) && await p.locator('#pwt').inputValue() === '300');
+  const seen = []; for (const i of [0, 1, 2, 3, 4]) { await p.locator('[data-act="preset"]').nth(i).click(); await rust(p); seen.push(await txt(p, '#leg .sub')); } check('voorbeelden geven eigen indeling', seen[0].includes('buurt') && seen[1].includes('onderstation') && seen[3].includes('koppelstation') && seen[4].includes('EHS'), seen.join(' / '));
+  await p.locator('[data-act="preset"]').nth(1).click(); await rust(p);
+  const pcs = () => p.locator('.lg .pc').allInnerTexts(), a = (await pcs()).join(); await p.locator('#own').selectOption('nacht'); await rust(p); check('gebruikstijd verandert de kaart', (await pcs()).join() !== a); await act(p, '#vraag [data-act="dir"][data-v="I"]'); check('invoeding', (await txt(p, '#leg h2')).includes('invoeding')); await act(p, '#vraag [data-act="dir"][data-v="A"]'); await p.locator('#own').selectOption('dag'); await rust(p);
+  // legenda en kleuren
+  await act(p, '.lg[data-v="3"]'); check('kleur verbergen', await p.locator('.lg[data-v="3"]').getAttribute('aria-pressed') === 'false'); await act(p, '.lg[data-v="3"]');
+  for (const m of ['max', 'jaar', 'status']) { await p.locator('#metric').selectOption(m); await rust(p); check('kleur op ' + m, await p.locator('.lg').count() >= 4); const s = (await pcs()).reduce((x, v) => x + parseInt(v), 0); check('aandelen tellen op tot 100: ' + m, Math.abs(s - 100) <= 3, s); }
+  // lagen
+  await act(p, '#lagenbtn'); for (const l of ['lines', 'stations', 'projects', 'queue', 'gemeenten', 'operators', 'labels']) { const v = await st(p, `stroomzicht.state.layers.${l}`); await p.locator('#l-' + l).click(); await rust(p); check('laag ' + l, await st(p, `stroomzicht.state.layers.${l}`) !== v); } await p.locator('#patronen').click(); await rust(p); check('patronen in de legenda', await p.locator('.lg .sw.hatch').count() === 1); await p.locator('#patronen').click(); await p.keyboard.press('Escape'); check('Escape sluit de lagen', await p.locator('#lagen').isHidden());
+  // jaren
+  await p.locator('.jr').nth(5).click(); await rust(p); check('jaar kiezen', (await txt(p, '#jaar')) === '2031' && (await adres(p)).includes('y2031')); await p.locator('#jaren').focus(); await p.keyboard.press('ArrowLeft'); await rust(p); check('jaar met pijltjes', (await txt(p, '#jaar')) === '2030'); await p.keyboard.press('End'); await rust(p); check('End naar 2035', (await txt(p, '#jaar')) === '2035');
+  await act(p, '#play'); check('afspelen begint opnieuw', (await txt(p, '#jaar')) === '2026'); await p.waitForTimeout(1300); check('jaren lopen door', +(await txt(p, '#jaar')) >= 2027); await act(p, '#play'); const y = await txt(p, '#jaar'); await p.waitForTimeout(1300); check('pauze', (await txt(p, '#jaar')) === y); await p.locator('.jr').first().click(); await rust(p);
+  // zoeken
+  for (const [q, w] of [['3811', '3811'], ['1012 AB', '1012'], ["'s-hertog", "'s-Hertogenbosch"], ['sgravenh', "'s-Gravenh"], ['Zwolle', 'Zwolle'], ['sudwest', 'Súdwest']]) { await p.locator('#q').fill(q); await rust(p); const t = await p.locator('#qres').innerText(); check('zoeken op ' + q, t.includes(w), t.slice(0, 60)); }
+  await p.locator('#q').fill('qqqq'); await rust(p); check('niets gevonden', (await txt(p, '#qres')).includes('Niets gevonden')); await p.locator('#q').fill('3811'); await p.keyboard.press('Enter'); await rust(p); check('postcode opent een plek', (await txt(p, '#panel h2')).startsWith('Amersfoort'), await txt(p, '#panel h2')); check('plek in het adres', /-h\d+/.test(await adres(p)));
+  check('oordeel', await p.locator('#panel .verdict').count() === 1); check('keten van zeven', await p.locator('#panel .chain .cr:not(.you)').count() === 7); check('vooruitblik van tien', await p.locator('#panel .ty').count() === 10); check('dag van 24 uur', await p.locator('#panel .chart .hit').count() === 24);
+  await p.locator('#panel .ty').nth(9).click(); await rust(p); check('vooruitblik stuurt het jaar', (await txt(p, '#jaar')) === '2035'); await p.locator('.jr').first().click(); await rust(p);
+  if (await p.locator('.near button').count()) { const v = await txt(p, '#panel h2'); await act(p, '.near button'); check('plek in de buurt openen', (await txt(p, '#panel h2')) !== v); check('en daar past het', await st(p, () => { const { state: s, grid: g, cur: c } = stroomzicht; return g.evaluate(g.chain('hex', s.sel.hex), c.d.els, c.d.req, c.d.yi).s <= 1; })); }
+  // bewaren en vergelijken
+  await act(p, '#panel [data-act="save"]'); for (const q of ['Zwolle', 'Breda']) { await p.locator('#q').fill(q); await p.keyboard.press('Enter'); await rust(p); await act(p, '#panel [data-act="save"]'); } check('drie bewaard', (await txt(p, '#cmpn')) === '3'); await act(p, '#cmpbtn'); check('vergelijking', await p.locator('.cmp thead th').count() === 3); await act(p, '.cmp [data-act="cmpdel"]'); check('verwijderen', await p.locator('.cmp thead th').count() === 2); await act(p, '.cmp [data-act="cmpgo"]'); check('naar een plek uit de vergelijking', !(await p.locator('#dlg').isVisible()));
+  await act(p, '[data-act="deel"]'); const l = await p.locator('#linkje').inputValue(); check('deellink', l.startsWith('https://') && /#bedrijf(-[a-z0-9]+)+$/.test(l), l); await p.keyboard.press('Escape'); await act(p, '.tb[data-act="over"]'); check('uitleg over de data', (await txt(p, '#dlgb')).includes('verzonnen')); await act(p, '#dlg [data-act="dicht"]');
+  // kaart: klikken, toetsen, zoomen
+  await p.keyboard.press('Escape'); await rust(p); check('Escape sluit de plek', await st(p, () => stroomzicht.state.sel === null)); await act(p, '[data-act="heel"]'); const k0 = await st(p, () => stroomzicht.map.scale()); await act(p, '.ctl [data-v="1.7"]'); check('inzoomen', await st(p, () => stroomzicht.map.scale()) > k0 * 1.5); await act(p, '[data-act="heel"]');
+  const pos = await st(p, () => { const r = document.querySelector('#kaart').getBoundingClientRect(), g = stroomzicht.geo.places.find(x => x.name === 'Apeldoorn'), [x, y] = stroomzicht.map.toScreen(g.x, g.y); return [r.left + x, r.top + y]; }); await p.mouse.move(...pos); await rust(p); check('zweeftekst', await p.locator('#tip').isVisible()); await p.mouse.click(...pos); await rust(p); check('klik op de kaart', (await txt(p, '#panel h2')).includes('Apeldoorn'), await txt(p, '#panel h2')); await p.locator('#kaart').focus(); await p.keyboard.press('ArrowRight'); await p.keyboard.press('Enter'); await rust(p); check('kaart met toetsenbord', await p.locator('#panel .verdict').count() === 1);
+  await p.setViewportSize({ width: 1180, height: 760 }); await rust(p); check('kleiner venster', await st(p, () => document.documentElement.scrollWidth <= innerWidth)); await klaar(p, 'bedrijf');
+});
+deel(async () => { // thuis, opwek, netvlakken, scenario
+  const p = await open('thuis-h5200'); for (const h of ['laadpaal', 'zon', 'warmtepomp']) { await act(p, `[data-act="home"][data-v="${h}"]`); check('thuis ' + h, await p.locator('#panel .verdict').count() === 1); } await act(p, '[data-act="zwaar"][data-v="1"]'); check('zwaardere aansluiting telt de hele keten', (await st(p, () => stroomzicht.cur.d.els.length)) === 7); check('labels wachtlijst', (await txt(p, '#leg ul')).includes('wachtlijst'));
+  await act(p, '#views [data-v="opwek"]'); for (const t of ['wind', 'batterij']) { await act(p, `[data-act="tech"][data-v="${t}"]`); check('opwek ' + t, (await txt(p, '#leg h2')).toLowerCase().includes(t === 'wind' ? 'windpark' : 'batterij')); } const s0 = await st(p, () => stroomzicht.cur.bins.items.map(i => i.share)); await act(p, '[data-act="batt"][data-v="net"]'); const s1 = await st(p, () => stroomzicht.cur.bins.items.map(i => i.share)); check('meebewegende batterij past vaker', s1[0] + s1[1] > s0[0] + s0[1]);
+  await act(p, '#views [data-v="bedrijf"]'); for (const [n, g] of [['ehs', 'EHS-regio'], ['hs', 'koppelstation'], ['ms', 'onderstation'], ['ls', 'buurt'], ['keten', 'onderstation']]) { await act(p, `[data-act="level"][data-v="${n}"]`); check('netvlak ' + n, (await txt(p, '#leg .sub')).includes(g)); }
+  await p.locator('.jr').nth(6).click(); await rust(p); await act(p, '#wat summary'); const v = await st(p, () => stroomzicht.cur.bins.items[3].share); await act(p, '[data-act="groei"][data-v="1.8"]'); await act(p, '[data-act="uitstel"][data-v="2"]'); check('meer groei en uitstel maken het krapper', await st(p, () => stroomzicht.cur.bins.items[3].share) > v); check('effect in woorden', /minder dan in het basisscenario/.test(await txt(p, '.effect')), await txt(p, '.effect')); check('scenario in het adres', (await adres(p)).includes('-s18x2x0')); await act(p, '[data-act="basis"]'); check('terug naar basis', await st(p, () => stroomzicht.cur.bins.items[3].share) === v); await klaar(p, 'thuis en opwek');
+});
+deel(async () => { // regio
+  const p = await open('regio'); for (const a of ['bedrijven', 'industrie', 'woningen']) { await act(p, `[data-act="aud"][data-v="${a}"]`); check('regio ' + a, await p.locator('#panel .tbl').count() >= 1); } for (const m of ['jaar', 'wachtrij', 'knelpunt', 'status']) { await p.locator('#metric').selectOption(m); await rust(p); check('regio kleur ' + m, await p.locator('.lg').count() >= 2); }
+  await p.locator('#gemq').click(); await p.keyboard.type('zwol'); await rust(p); check('filter op gemeente houdt de cursor', await p.locator('#gemq').inputValue() === 'zwol' && await st(p, () => document.activeElement.id === 'gemq')); await p.locator('tr[data-act="gem"]').first().click(); await rust(p); check('gemeente open', (await txt(p, '#panel h2')) === 'Zwolle' && /-g\d+/.test(await adres(p))); check('tien jaren', await p.locator('.years button').count() === 10); await act(p, '#panel [data-act="ungem"]'); await act(p, '[data-act="gemby"][data-v="prov"]'); check('twaalf provincies', await p.locator('tr[data-act="prov"]').count() === 12); await p.locator('tr[data-act="prov"]').first().press('Enter'); await rust(p); for (const s of ['n', 'j', 'q', 's']) await act(p, `[data-act="gemsort"][data-v="${s}"]`); await klaar(p, 'regio');
+});
+deel(async () => { // expert
+  const p = await open('expert'); check('begint op HS', (await txt(p, '#leg h2')).startsWith('HS-net')); await p.locator('#metric').selectOption('belasting'); await rust(p); check('uurbalk', await p.locator('#urenblok').isVisible()); await p.locator('.ur').nth(19).click(); await rust(p); check('uur gekozen', (await txt(p, '#uur')) === '18:00' && (await adres(p)).includes('u18')); await act(p, '#hplay'); await p.waitForTimeout(800); check('dag speelt af', await st(p, () => stroomzicht.state.hour) !== 18); await act(p, '#hplay'); await p.locator('#cat').selectOption('ls'); await rust(p); check('keten tot LS', (await txt(p, '#leg h2')).includes('LS-net'));
+  const n = await p.locator('#panel tbody tr').count(); await act(p, '[data-act="more"]'); check('lijst wordt langer', await p.locator('#panel tbody tr').count() === n + 20); for (const s of ['n', 'q', 'py', 'r']) { await act(p, `[data-act="sort"][data-v="${s}"]`); check('sorteren ' + s, await p.locator('th[aria-sort]').count() === 1); } await p.locator('#panel tbody tr').first().press('Enter'); await rust(p); check('rij openen', await p.locator('#panel .verdict').count() === 1); check('capaciteit in de keten', (await txt(p, '#panel .chain')).toLowerCase().includes('capaciteit')); await klaar(p, 'expert');
+});
+/* ---------- adres ---------- */
+deel(async () => {
+  const p = await open('bedrijf-w8000-onacht-y2031-h4821-mjaar'); check('adres volledig gelezen', await st(p, () => { const s = stroomzicht.state; return s.power === 8 && s.own === 'nacht' && s.year === 2031 && s.sel.hex === 4821 && s.metric === 'jaar'; })); await p.evaluate(() => { location.hash = '#thuis'; }); await rust(p); check('adres wijzigen', (await txt(p, '#ask h1')).includes('thuis')); await p.evaluate(() => { location.hash = '#<img src=x onerror=alert(1)>-h99999999-wabc'; }); await rust(p); check('onzin in het adres', !p.fouten.length); await klaar(p, 'adres');
+});
+/* ---------- telefoon ---------- */
+deel(async () => {
+  const p = await open('', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); const hoogte = () => p.evaluate(() => Math.round(innerHeight - document.querySelector('#blad').getBoundingClientRect().top)); const laag = await hoogte(); check('blad begint laag', laag > 120 && laag < 260, laag);
+  await p.locator('#tab-vraag').tap(); await p.waitForTimeout(350); const half = await hoogte(); check('tik op een tab opent half', half > laag + 80, half); await p.locator('#grip').tap(); await p.waitForTimeout(350); check('tik op de greep opent vol', await hoogte() > half + 80); await p.locator('#grip').tap(); await p.waitForTimeout(350); check('en weer laag', Math.abs(await hoogte() - laag) < 3);
+  const pos = await st(p, () => { const r = document.querySelector('#kaart').getBoundingClientRect(), g = stroomzicht.geo.places.find(x => x.name === 'Utrecht'), [x, y] = stroomzicht.map.toScreen(g.x, g.y); return [r.left + x, r.top + y]; }); await p.touchscreen.tap(...pos); await rust(p); await p.waitForTimeout(300); check('tik op de kaart geeft het antwoord', await p.locator('#panel .verdict').isVisible()); check('legenda open en dicht', await (async () => { await p.locator('.toe').tap(); await rust(p); const a = await p.locator('.lg').first().isVisible(); await p.locator('.toe').tap(); await rust(p); return a && !await p.locator('.lg').first().isVisible(); })());
+  await p.locator('.only-m').tap(); await rust(p); await p.locator('#q').fill('Venlo'); await rust(p); await p.locator('#qres li').first().tap(); await rust(p); check('zoeken op de telefoon', (await txt(p, '#kop')).includes('Venlo'), await txt(p, '#kop')); check('niets te breed', await st(p, () => document.documentElement.scrollWidth <= innerWidth));
+  const klein = await st(p, () => [...document.querySelectorAll('button, select, a')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.height && r.height < 32 && !e.matches('.link, .proto, #grip, .ty, a'); }).map(e => e.className + ' ' + e.textContent.slice(0, 20))); check('knoppen groot genoeg', !klein.length, klein.join(' | ')); await klaar(p, 'telefoon');
+});
+await Promise.all(delen);
+console.log(`${ok} goed, ${mis} fout`); await b.close(); process.exit(mis ? 1 : 0);

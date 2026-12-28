@@ -1,0 +1,101 @@
+// geo.js — pakt de open geodata uit: gemeenten, water, buurcellen, plaatsen en het echte hoogspanningsnet.
+// Coördinaten zijn kaarteenheden in een Mercatorprojectie; KM kaarteenheden is een kilometer.
+export const KM = 3.665;
+
+const unrle = a => { const o = []; for (let i = 0; i < a.length; i += 2) for (let k = 0; k < a[i + 1]; k++) o.push(a[i]); return o; };
+
+export function buildGeo(LAND, NET) {
+  const decode = (a, q) => {
+    const o = new Float32Array(a.length); let x = 0, y = 0;
+    for (let i = 0; i < a.length; i += 2) { x += a[i]; y += a[i + 1]; o[i] = x / q; o[i + 1] = y / q; }
+    return o;
+  };
+
+  /* gemeenten: ringen van gedeelde bogen */
+  const arcs = LAND.arcs.map(a => decode(a, LAND.q));
+  const ring = ids => {
+    const o = [];
+    for (const id of ids) {
+      const a = arcs[id < 0 ? ~id : id], n = a.length / 2;
+      for (let k = 0; k < n - 1; k++) { const j = id < 0 ? n - 1 - k : k; o.push(a[2 * j], a[2 * j + 1]); }
+    }
+    return Float32Array.from(o);
+  };
+  const uses = arcs.map(() => []);
+  const gemeenten = LAND.gem.map(([name, prov, op, polys], id) => {
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    const p = polys.map(rings => rings.map(ids => {
+      for (const i of ids) uses[i < 0 ? ~i : i].push(id);
+      const r = ring(ids);
+      for (let i = 0; i < r.length; i += 2) { box[0] = Math.min(box[0], r[i]); box[1] = Math.min(box[1], r[i + 1]); box[2] = Math.max(box[2], r[i]); box[3] = Math.max(box[3], r[i + 1]); }
+      return r;
+    }));
+    return { id, name, prov: LAND.provs[prov], op: LAND.ops[op], polys: p, box, adr: 0, hexes: [] };
+  });
+  // elke boog weet of hij kust, gemeentegrens, provinciegrens of grens tussen netbeheerders is
+  const borders = arcs.map((pts, i) => {
+    const [a, b] = uses[i].map(g => gemeenten[g]);
+    return { pts, coast: !b, prov: !!b && a.prov !== b.prov, op: !!b && a.op !== b.op };
+  });
+
+  // van lengte- en breedtegraad naar kaarteenheden, zelfde projectie als tools/geo/gemeen.py
+  const merc = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) * 180 / Math.PI;
+  const project = (lon, lat) => [(lon - 3.25) * 250, (merc(53.62) - merc(lat)) * 250];
+
+  /* zeshoekige buurcellen */
+  const H = LAND.hex, R = H.R, HW = Math.sqrt(3) * R, VS = 1.5 * R, n = H.adr.length;
+  const hex = { n, R, x: new Float32Array(n), y: new Float32Array(n), row: new Int16Array(n), col: new Int16Array(n),
+    adr: Float32Array.from(H.adr), opp: Float32Array.from(H.opp, c => +c / 9), gem: Int16Array.from(unrle(H.gem)), place: Int16Array.from(unrle(H.pl)), os: Int16Array.from(unrle(NET.hexos)) };
+  const grid = new Int32Array(H.nc * H.nr).fill(-1);
+  for (let k = 0, i = 0; k < H.runs.length; k += 3) for (let c = 0; c < H.runs[k + 2]; c++, i++) {
+    const r = H.runs[k], col = H.runs[k + 1] + c;
+    hex.row[i] = r; hex.col[i] = col; hex.x[i] = (col + 0.5 * (r & 1)) * HW; hex.y[i] = r * VS; grid[r * H.nc + col] = i;
+  }
+  const at = (r, c) => r < 0 || c < 0 || r >= H.nr || c >= H.nc ? -1 : grid[r * H.nc + c];
+  const hexAt = (x, y) => {
+    const r0 = Math.round(y / VS); let best = -1, bd = R * R * 1.02;
+    for (let r = r0 - 1; r <= r0 + 1; r++) {
+      const c0 = Math.round(x / HW - 0.5 * (r & 1));
+      for (let c = c0 - 1; c <= c0 + 1; c++) { const d = (x - (c + 0.5 * (r & 1)) * HW) ** 2 + (y - r * VS) ** 2; if (d < bd) { bd = d; best = at(r, c); } }
+    }
+    return best;
+  };
+  const nearestHex = (x, y) => { const h = hexAt(x, y); if (h >= 0) return h; let b = 0, bd = Infinity; for (let i = 0; i < n; i++) { const d = (hex.x[i] - x) ** 2 + (hex.y[i] - y) ** 2; if (d < bd) { bd = d; b = i; } } return b; };
+  // buur aan elke zijde, in de volgorde van de hoekpunten (rechtsonder beginnen, met de klok mee)
+  const sides = i => { const r = hex.row[i], c = hex.col[i], o = r & 1; return [at(r + 1, c + o), at(r + 1, c - 1 + o), at(r, c - 1), at(r - 1, c - 1 + o), at(r - 1, c + o), at(r, c + 1)]; };
+
+  const places = LAND.pl.map(([name, x, y, adr, g]) => ({ name, x, y, adr, gem: g }));
+  const pc4 = new Map(); for (let i = 0, k = 0; i < LAND.pc4.length; i += 2) { k += LAND.pc4[i]; pc4.set(k, LAND.pc4[i + 1]); }
+  for (let i = 0; i < n; i++) { const g = gemeenten[hex.gem[i]]; g.hexes.push(i); g.adr += hex.adr[i]; }
+
+  /* het net: koppelstations, onderstations en de lijnen ertussen */
+  const line = a => decode(a, NET.q);
+  const koppel = NET.kop.map(([name, x, y, kvE, kvH, region], id) => ({ id, name, x, y, kvE, kvH, region, os: [] }));
+  const os = NET.os.map(([name, x, y, kv, ks], id) => {
+    const h = nearestHex(x, y); koppel[ks].os.push(id);
+    return { id, name, x, y, kv, ks, place: places[hex.place[h]].name, gem: hex.gem[h], op: gemeenten[hex.gem[h]].op, hexes: [], adr: 0 };
+  });
+  for (let i = 0; i < n; i++) { const s = os[hex.os[i]]; s.hexes.push(i); s.adr += hex.adr[i]; }
+  const hsArcs = NET.hs.map(([kv, cable, a, b, pts]) => ({ kv, cable: !!cable, a, b, pts: line(pts) }));
+  // van een onderstation over de lijnen omhoog naar zijn koppelstation
+  const nk = koppel.length;
+  const route = id => {
+    const s = os[id], k = koppel[s.ks], pts = [s.x, s.y]; let node = nk + id, km = 0, guard = 0;
+    while (node >= nk && NET.up[node] >= 0 && guard++ < 200) {
+      const e = hsArcs[NET.up[node]], fwd = e.a === node, m = e.pts.length / 2;
+      for (let i = 0; i < m; i++) { const j = fwd ? i : m - 1 - i; pts.push(e.pts[2 * j], e.pts[2 * j + 1]); }
+      node = fwd ? e.b : e.a;
+    }
+    pts.push(k.x, k.y);
+    for (let i = 2; i < pts.length; i += 2) km += Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]) / KM;
+    return { pts, km };
+  };
+
+  return {
+    KM, project, gemeenten, borders, provs: LAND.provs, ops: LAND.ops, water: LAND.water.map(p => p.map(r => decode(r, LAND.q))), nb: LAND.nb.map(p => p.map(r => decode(r, LAND.q))),
+    hex, hexAt, nearestHex, sides, places, pc4, koppel, os, regions: NET.reg.map((name, id) => ({ id, name, ks: koppel.filter(k => k.region === id).map(k => k.id) })),
+    schakel: NET.sch.map(([name, x, y, kv]) => ({ name, x, y, kv })),
+    lines: { hs: hsArcs, ehs: NET.ehs.map(([kv, cable, , , pts]) => ({ kv, cable: !!cable, pts: line(pts) })), ms: NET.ms50.map(([cable, pts]) => ({ kv: 50, cable: !!cable, pts: line(pts) })) },
+    route,
+  };
+}

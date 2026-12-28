@@ -1,78 +1,77 @@
 # Stroomzicht
 
-Stroomzicht is een prototype van een betere capaciteitskaart van het Nederlandse stroomnet. **Alle netdata is verzonnen**; het gaat om de vorm, niet om de cijfers.
+Stroomzicht laat zien waar ruimte is op het Nederlandse stroomnet, en wat u kunt doen als die er niet is. U kiest wat u wilt aansluiten, de kaart kleurt waar dat past, van 2026 tot en met 2035.
 
-Open `index.html` in een browser. Er is geen server nodig, wel internet voor d3 en de lettertypen.
+**Waar het net ligt, is echt. Hoe vol het is, is verzonnen.** Het is een prototype: gebruik het niet om te beslissen over een echte aansluiting.
 
-## Online zetten
+- Het prototype: https://crisvdkooij.github.io/stroomzicht/
+- De film over versie 1: https://crisvdkooij.github.io/stroomzicht/film.html
 
-De workflow `.github/workflows/pages.yml` zet het prototype en de filmpagina op GitHub Pages bij elke push naar `main`:
-
-- https://crisvdkooij.github.io/stroomzicht/: het prototype
-- https://crisvdkooij.github.io/stroomzicht/film.html: de promofilm
-
-Alleen `index.html`, `film.html` en de film zelf komen online, niet de rest van de repo. Eenmalig nodig: in de repo-instellingen bij **Pages** de bron op **GitHub Actions** zetten.
-
-## Wat het laat zien
-
-- **Netvlakken als keten.** Van het landelijke net tot de straat: EHS-net → koppelstation → HS-net → onderstation → MS-net → wijkstation → LS-net. Netten zijn lijnen, stations zijn transformatoren. Elke schakel heeft een eigen status, wachtrij en uitbreiding.
-- **De zwakste schakel.** Uw vermogen bepaalt op welk netvlak u aansluit en dus welke schakels meetellen. De kaart kleurt op de zwakste daarvan en zegt welke dat is.
-- **Vier statussen in plaats van rood of niet-rood.** Ruimte, beperkte ruimte, alleen buiten de piek, geen ruimte. De derde is nieuw: vol op piekuren, maar met een tijdgebonden contract wel aan te sluiten.
-- **Tijd.** Een peiljaar van 2026 tot 2035 waarin geplande uitbreidingen meetellen, en per plek een dagprofiel dat laat zien op welke uren er lucht is.
+`index.html` is één bestand zonder externe verzoeken. Het opent ook zonder server en zonder internet.
 
 ## Vijf weergaven
 
-| Weergave | Vraag | Kaart |
+| Weergave | Vraag | Bijzonder |
 |---|---|---|
-| Thuis | Kan mijn warmtepomp, laadpaal of zonnedak erbij? | Per buurt, alleen laagspanning en wijkstation |
-| Bedrijf | Is er ruimte voor mijn aansluiting van X MW? | Zwakste schakel voor dat vermogen, met lijnen en stations |
-| Opwek & opslag | Waar kan ik invoeden of een batterij plaatsen? | Invoeding; voor batterijen beide richtingen |
-| Regio & beleid | Waar knelt het, en tot wanneer? | Uitbreidingen, wachtrijen, grenzen netbeheerders, tabel per provincie |
-| Netexpert | Hoe staat elk netvlak ervoor? | Elk netvlak apart, vijf kleuringen, belasting per uur, sorteerbare lijst |
+| Thuis | Kan mijn warmtepomp, laadpaal of zonnedak erbij? | Binnen de huidige aansluiting, of zwaarder en nieuw met de wachtlijst van juli 2026 |
+| Bedrijf | Is er ruimte voor X MW? | Vermogen en gebruikstijd tellen echt mee |
+| Opwek & opslag | Waar kan ik invoeden of opslaan? | Zon, wind, en batterijen die vrij handelen of meebewegen met het net |
+| Regio & beleid | Waar knelt het, en tot wanneer? | Rapport per gemeente, met wachtrij, stations en plannen |
+| Netexpert | Hoe staat elk netvlak ervoor? | Elk netvlak apart, belasting per uur, sorteerbare lijst |
 
-Elke weergave is een voorinstelling. Netvlak, peiljaar en kaartlagen blijven in elke weergave vrij te kiezen.
+In elke weergave kunt u zoeken op postcode, plaats, gemeente of station, het jaar verschuiven, een scenario kiezen, tot vier plekken vergelijken en een link delen.
+
+## Zo rekent de kaart
+
+Tussen een aansluiting en het landelijke net zitten zeven schakels: EHS-net, koppelstation, HS-net, onderstation, MS-net, wijkstation en LS-net. Het vermogen bepaalt waar u aansluit, en dus welke schakels meetellen.
+
+Voor elk uur van de dag telt het model uw vraag op bij de belasting die er al is. De zwakste schakel bepaalt het oordeel:
+
+| Oordeel | Regel |
+|---|---|
+| Past | Alle uren onder 85% van de capaciteit |
+| Past, maar krap | Alle uren tot 100% |
+| Alleen buiten de piek | Hooguit 10 uur per dag te vol, en zonder u niet boven 115% |
+| Past niet, wachtrij | Al het andere |
+
+## Wat echt is en wat niet
+
+- **Echt:** 33 koppelstations, 280 onderstations en de lijnen ertussen; 342 gemeenten, 2.547 plaatsen, 4.075 postcodegebieden en 10 miljoen adressen; de landelijke wachtrij van medio 2026 (Netbeheer Nederland); de regels voor contracten en wachtlijsten.
+- **Benaderd:** welk onderstation een buurt voedt, de route naar het koppelstation, en de netbeheerder per gemeente.
+- **Verzonnen:** de belasting, capaciteit en groei van elk station en elke kabel, alle uitbreidingen, en hoe de wachtrij over het land verdeeld is. Een vast zaadje zorgt dat dit elke keer gelijk is.
 
 ## Opbouw
 
 ```
-src/model.js      fictieve netdata en de statuslogica (vaste seed, dus elke keer hetzelfde)
-src/map.js        de kaart op canvas
-src/app.js        toestand, de vijf weergaven, panelen
-src/style.css     opmaak, licht en donker
-src/page.html     de pagina
-src/data/         kustlijn, provinciegrenzen en plaatsnamen
-build.mjs         voegt alles samen tot index.html
-tools/            ijken van de data, schermafbeeldingen, kliktest, herkomst geodata
+src/data/          gemeenten, water, buurcellen en het net, uit open data
+src/model/geo.js   pakt de geodata uit, met zoeken op plek en routes over het net
+src/model/grid.js  belasting, uitbreidingen, scenario's en alle rekenregels
+src/map.js         de kaart, in vier canvaslagen
+src/app.js         keuzes, kaart, tijdbalk en knoppen
+src/ui/            panelen, grafieken, zoeken, adres, en het blad op de telefoon
+tests/             tests van model, zoeken en adressen
+tools/             kliktest, schermafbeeldingen en de herkomst van de geodata
+build.mjs          bundelt alles tot index.html en film.html
 ```
 
 ```
-npm install
-npm run build          # schrijft index.html en dist/artifact.html
-npm run check          # print de verdeling van statussen per netvlak
-node tools/smoke.mjs   # klikt door alle bedieningen en meldt scriptfouten
+npm ci
+npm test           # model, zoeken en adressen
+npm run build      # schrijft index.html en film.html
+npm run klik       # loopt alle knoppen na in een browser (Playwright nodig)
+npm run beeld -- /tmp/beeld      # schermafbeeldingen van alle weergaven
 ```
 
-## Wat echt is en wat niet
+## Online zetten
 
-Echt: de kustlijn (GSHHG, LGPL), de provinciegrenzen (Natural Earth, publiek domein) en de plaatsnamen (GeoNames, CC BY 4.0). De namen van netbeheerders staan er per provincie bij als grove benadering van hun werkgebied.
-
-Verzonnen: alle stations, lijnen, capaciteiten, belastingen, wachtrijen en uitbreidingen. De koppelstations liggen ongeveer waar het landelijke net knooppunten heeft, maar de lijnen ertussen en alles daaronder zijn gegenereerd. Gebruik niets hiervan als netinformatie.
+De workflow `.github/workflows/pages.yml` test elke push en zet `main` op GitHub Pages. Hetzelfde `index.html` staat als artifact op claude.ai. Werk die twee samen bij, zodat ze gelijk blijven.
 
 ## Promofilm
 
-`promo/capaciteitskaart-promo.mp4` is een film van 102 seconden (1920×1080, 30 fps, 14 MB) die het prototype introduceert: wat er anders is en hoe de vijf weergaven werken. De film is opgenomen toen het prototype nog Capaciteitskaart heette en toont die naam nog. Het script maakt daarnaast een master van hogere kwaliteit (45 MB) in `promo/build/`.
-
-Het beeld is opgenomen uit het werkende prototype. `promo/film.js` legt er een regielaag over met camera, cursor, titels en klikken. `promo/render.mjs` zet de klok van de browser stil en schiet frame voor frame, zodat elke beweging precies op tijd staat en elke opname gelijk is. De muziek wordt gesynthetiseerd door `promo/music.py`; klikken en whooshes vallen op de momenten die de regie logt.
-
-```
-bash promo/maak-film.sh         # opnemen (~4 min), muziek maken, samenvoegen
-bash promo/maak-film.sh --mux   # alleen opnieuw samenvoegen
-```
-
-`promo/pagina.html` is een kijkpagina met de film en hoofdstukken die de film besturen.
-
-Daarvoor zijn nodig: Chromium via Playwright, ffmpeg met libx264, en Python met numpy en scipy (`PYTHON=/pad/naar/python` als die niet de standaard is).
+`promo/capaciteitskaart-promo.mp4` (102 seconden) toont versie 1, onder de oude naam Capaciteitskaart. Het opnamescript `promo/maak-film.sh` bedient de knoppen van versie 1 en werkt dus alleen vanaf commit `93847f3`.
 
 ## Licentie
 
-De code valt onder de GPL-3.0, zie `LICENSE`. Voor de geodata in `src/data/` gelden de voorwaarden van de bronnen: GSHHG (LGPL), Natural Earth (publiek domein) en GeoNames (CC BY 4.0).
+De code valt onder de GPL-3.0, zie `LICENSE`. Gebundeld: d3 (ISC), Inter en Barlow Semi Condensed (OFL).
+
+Geodata: © OpenStreetMap-bijdragers (ODbL) en Overture Maps Foundation; adressen uit de BAG van het Kadaster. Voor `src/data/` gelden de voorwaarden van die bronnen.
