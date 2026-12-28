@@ -22,7 +22,7 @@ export function createMap(stage, geo, grid, hooks) {
   for (const g of geo.gemeenten) for (const poly of g.polys) for (const r of poly) addRing(landPath, r);
   for (const poly of geo.water) for (const r of poly) addRing(waterPath, r);
   for (const poly of geo.nb) for (const r of poly) addRing(nbPath, r);
-  const gemPath = lines(geo.borders, b => !b.coast), provPath = lines(geo.borders, b => b.prov), opPath = lines(geo.borders, b => b.op), rijkPath = lines(geo.borders, b => b.coast);
+  const gemPath = lines(geo.borders, b => !b.coast), provPath = lines(geo.borders, b => b.prov), rijkPath = lines(geo.borders, b => b.coast);
   const L = geo.lines, net = {
     ehs380: lines(L.ehs, e => e.kv === 380), ehs220: lines(L.ehs, e => e.kv === 220),
     hs: lines(L.hs, e => !e.cable), hsk: lines(L.hs, e => e.cable), ms: lines(L.ms, e => !e.cable), msk: lines(L.ms, e => e.cable),
@@ -51,15 +51,18 @@ export function createMap(stage, geo, grid, hooks) {
       return p;
     });
   }
-  const edgePath = {};
-  for (const gran of ['os', 'ks', 'region']) {
-    const p = edgePath[gran] = new Path2D(), u = grid.unitOfHex[gran];
-    for (let i = 0; i < hex.n; i++) nbs[i].forEach((j, s) => { if (j > i && u(i) !== u(j)) { const [a, b] = SIDES[s]; p.moveTo(hex.x[i] + CX[a], hex.y[i] + CY[a]); p.lineTo(hex.x[i] + CX[b], hex.y[i] + CY[b]); } });
+  // twee gebieden van dezelfde naam die alleen in kleur verschillen, krijgen geen grens
+  const edgePath = {}, opPath = new Path2D(), rnb = i => geo.gebied[hex.gebied[i]].rnb, grensOm = { gebied: i => geo.gebied[hex.gebied[i]].vg, tennet: grid.unitOfHex.tennet };
+  const rand = (p, i, s) => { const [a, b] = SIDES[s]; p.moveTo(hex.x[i] + CX[a], hex.y[i] + CY[a]); p.lineTo(hex.x[i] + CX[b], hex.y[i] + CY[b]); };
+  for (const gran of ['gebied', 'tennet']) {
+    const p = edgePath[gran] = new Path2D(), u = grensOm[gran];
+    for (let i = 0; i < hex.n; i++) nbs[i].forEach((j, s) => { if (j > i && u(i) !== u(j)) rand(p, i, s); });
   }
+  for (let i = 0; i < hex.n; i++) nbs[i].forEach((j, s) => { if (j > i && rnb(i) !== rnb(j)) rand(opPath, i, s); });
   function unitPath(gran, unit) {
     const p = new Path2D(), u = grid.unitOfHex[gran];
     if (gran === 'hex') { addHex(p, unit); return p; }
-    for (let i = 0; i < hex.n; i++) if (u(i) === unit) nbs[i].forEach((j, s) => { if (j < 0 || u(j) !== unit) { const [a, b] = SIDES[s]; p.moveTo(hex.x[i] + CX[a], hex.y[i] + CY[a]); p.lineTo(hex.x[i] + CX[b], hex.y[i] + CY[b]); } });
+    for (let i = 0; i < hex.n; i++) if (u(i) === unit) nbs[i].forEach((j, s) => { if (j < 0 || u(j) !== unit) rand(p, i, s); });
     return p;
   }
   const gemOutline = g => { const p = new Path2D(); for (const poly of g.polys) for (const r of poly) addRing(p, r); return p; };
@@ -122,8 +125,8 @@ export function createMap(stage, geo, grid, hooks) {
 
     if (vuil.lijn) {
       c = lc; leeg(); world(); c.lineJoin = 'round'; c.lineCap = 'butt'; c.save(); c.clip(landPath);
-      if (v.gran !== 'hex') stroke(edgePath[v.gran], v.gran === 'os' ? clamp(0.7 * Math.sqrt(K), 0.7, 1.6) : 1.7, theme.cel, 0.9);
-      else if (K > 2.6) stroke(edgePath.os, 1, theme.cel, 0.75);
+      if (v.gran !== 'hex') stroke(edgePath[v.gran], v.gran === 'gebied' ? clamp(0.7 * Math.sqrt(K), 0.7, 1.6) : 1.7, theme.cel, 0.9);
+      else if (K > 2.6) stroke(edgePath.gebied, 1, theme.cel, 0.75);
       c.fillStyle = theme.sea; c.fill(waterPath);
       if (K > 1.5) stroke(waterPath, 0.6, theme.coast, 0.7);
       if (K > 1.7 || v.layers.gemeenten) stroke(gemPath, v.layers.gemeenten ? 0.9 : 0.6, theme.grens, v.layers.gemeenten ? 0.75 : 0.4);
@@ -155,11 +158,11 @@ export function createMap(stage, geo, grid, hooks) {
     const St = v.st;
     if (St.os && (K >= 0.62 || St.os === 2)) {
       const r = K >= 2.4 ? 5 : K >= 1.1 ? 3.8 : 2.6;
-      os.forEach((s, i) => { if (!vis(s.x, s.y, 8)) return; c.beginPath(); c.arc(sx(s.x), sy(s.y), r, 0, TAU); c.fillStyle = v.osFill ? v.osFill(i) : theme.panel; c.fill(); c.strokeStyle = theme.net; c.lineWidth = r > 3 ? 1.4 : 1; c.stroke(); });
+      os.forEach(s => { if (!vis(s.x, s.y, 8)) return; c.beginPath(); c.arc(sx(s.x), sy(s.y), r, 0, TAU); c.fillStyle = theme.panel; c.fill(); c.strokeStyle = theme.net; c.lineWidth = r > 3 ? 1.4 : 1; c.stroke(); });
     }
     if (St.ks) {
       const r = clamp(3.2 + K, 3.8, 7.5);
-      koppel.forEach((s, i) => { if (!vis(s.x, s.y, 10)) return; const x = sx(s.x), y = sy(s.y); c.fillStyle = theme.halo; c.fillRect(x - r - 1.5, y - r - 1.5, 2 * r + 3, 2 * r + 3); c.fillStyle = v.ksFill ? v.ksFill(i) : theme.panel; c.fillRect(x - r, y - r, 2 * r, 2 * r); c.strokeStyle = theme.net; c.lineWidth = 1.8; c.strokeRect(x - r, y - r, 2 * r, 2 * r); });
+      koppel.forEach(s => { if (!vis(s.x, s.y, 10)) return; const x = sx(s.x), y = sy(s.y); c.fillStyle = theme.halo; c.fillRect(x - r - 1.5, y - r - 1.5, 2 * r + 3, 2 * r + 3); c.fillStyle = theme.panel; c.fillRect(x - r, y - r, 2 * r, 2 * r); c.strokeStyle = theme.net; c.lineWidth = 1.8; c.strokeRect(x - r, y - r, 2 * r, 2 * r); });
     }
     if (v.projects) for (const p of v.projects) {
       if ((p.big === 0 && K < 4) || (p.big === 1 && K < 1.05) || !vis(p.x, p.y, 12)) continue;
@@ -196,7 +199,7 @@ export function createMap(stage, geo, grid, hooks) {
     if (hover >= 0 && view) { hoverPath = hoverPath || unitPath(view.gran, grid.unitOfHex[view.gran](hover)); outline(hoverPath, 1.4, theme.ink); }
     if (sel && view) {
       selPath = selPath || unitPath(view.gran, grid.unitOfHex[view.gran](sel.hex)); outline(selPath, 2.4, theme.ink);
-      world(); const s = os[hex.os[sel.hex]], rt = sel.route || (sel.route = geo.route(s.id)), P = sel.rp || (sel.rp = (() => { const p = new Path2D(); addPts(p, rt.pts); return p; })());
+      world(); const s = sel.st || (sel.st = geo.stationVan(geo.gebied[sel.geb ?? hex.gebied[sel.hex]], sel.hex)), rt = sel.route || (sel.route = geo.route(s.id)), P = sel.rp || (sel.rp = (() => { const p = new Path2D(); addPts(p, rt.pts); return p; })());
       c.lineJoin = c.lineCap = 'round'; c.strokeStyle = theme.halo; c.lineWidth = 7 / K; c.stroke(P); c.strokeStyle = theme.accent; c.lineWidth = 3.6 / K; c.stroke(P);
       c.lineWidth = 2.4 / K; c.setLineDash([1 / K, 5 / K]); c.beginPath(); c.moveTo(sel.x, sel.y); c.lineTo(s.x, s.y); c.stroke();
       if (!reduce()) { c.strokeStyle = theme.halo; c.lineWidth = 1.7 / K; c.setLineDash([5 / K, 13 / K]); c.lineDashOffset = (flow * (view.dir === 'I' ? -1 : 1)) / K; c.stroke(P); }

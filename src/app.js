@@ -1,18 +1,19 @@
 // app.js — houdt de keuzes bij en laat kaart, tijdbalk en panelen daarop reageren.
 import LAND from './data/land.json';
 import NET from './data/net.json';
+import CONG from './data/congestie.json';
 import { buildGeo } from './model/geo.js';
-import { buildGrid, YEARS, OWN, CATS, CHAIN, LEVELS, CAT_ZWAAR, catFor } from './model/grid.js';
+import { buildGrid, YEARS, OWN, CATS, CHAIN, LEVELS, CAT_ZWAAR, REGIO_MAX, catFor } from './model/grid.js';
 import { createMap } from './map.js';
 import * as T from './ui/text.js';
 import { createPanels } from './ui/panels.js';
 import { statusBar, chip, chips, seg, field } from './ui/charts.js';
 import { createSearch } from './ui/search.js';
 import { createSheet } from './ui/sheet.js';
-import { toHash, fromHash } from './ui/hash.js';
+import { toHash, fromHash, plek, plekCode, goedePlek } from './ui/hash.js';
 const { $, $$, esc, nf, fmtMW, pct, cap1, uur, icon, VIEWS, HOME, OWNS, PRESETS, TECH, AUD, PW, RUNGS, METRICS, VIEW_METRICS, LAYERS, GRANW, DIRW, GROEI, statusLabels } = T;
 
-const geo = buildGeo(LAND, NET), grid = buildGrid(geo), { hex, os, koppel, gemeenten } = geo;
+const geo = buildGeo(LAND, NET, CONG), grid = buildGrid(geo), { hex, gemeenten, gebied, tennet, vg } = geo;
 const BASIS = { groei: 1, vertraging: 0, flex: 0 };
 const state = {
   view: 'bedrijf', year: 2026, level: 'keten', metric: 'status', hour: -1, hide: new Set(), layers: { ...VIEWS.bedrijf.layers }, patterns: false,
@@ -27,6 +28,7 @@ const small = matchMedia('(max-width: 1099px)');
 const store = { get() { try { return JSON.parse(localStorage.getItem('stroomzicht2')) || {}; } catch { return {}; } }, set() { try { localStorage.setItem('stroomzicht2', JSON.stringify({ saved: state.saved, patterns: state.patterns })); } catch { /* zonder opslag werkt alles gewoon */ } } };
 
 /* ---------- van keuzes naar een rekenvraag ---------- */
+const kan = (m, els, keten, echt) => m === 'knelpunt' ? els.length > 1 : m === 'max' ? keten && echt : m === 'wachtrij' ? echt : true;
 function derive() {
   const v = state.view, own = { A: OWN.vlak, I: OWN.sun }; let mw = 0, dir = state.dir, klein = false, zwaar = false, cat;
   if (v === 'thuis') { const o = HOME[state.home]; mw = o.mw; dir = o.dir; own[dir] = OWN[o.own]; klein = true; zwaar = state.zwaar; }
@@ -36,32 +38,32 @@ function derive() {
   cat = zwaar ? CAT_ZWAAR : v === 'expert' ? T.catByKey(state.cat) : catFor(mw);
   const keten = state.level === 'keten', lv = keten ? cat : LEVELS[state.level], dirs = dir === 'B' ? ['A', 'I'] : [dir];
   if (!keten) { klein = false; zwaar = false; }
-  const req = { mw: keten && v !== 'expert' ? mw : 0, dirs, own };
-  let metric = VIEW_METRICS[v].includes(state.metric) ? state.metric : 'status'; if ((metric === 'knelpunt' && lv.els.length < 2) || (metric === 'max' && !keten)) metric = 'status';
-  return { view: v, mw, dir, cat, keten, klein, zwaar, els: lv.els, gran: lv.gran, yi: state.year - YEARS[0], req, metric, hour: metric === 'belasting' && state.hour >= 0 ? state.hour : null,
+  const wil = keten && v !== 'expert' ? mw : 0, req = { mw: zwaar ? 0 : wil, dirs, own };      // thuis zwaarder: de status van de netbeheerder beslist, niet de paar kilowatt
+  const echt = lv.els.some(k => CHAIN[k].echt), metric = VIEW_METRICS[v].includes(state.metric) && kan(state.metric, lv.els, keten, echt) ? state.metric : 'status';
+  return { view: v, mw, wil, dir, cat, keten, klein, zwaar, echt, bron: echt ? 'Officiële cijfers' : 'Voorbeeldcijfers', els: lv.els, gran: lv.gran, yi: state.year - YEARS[0], req, metric, hour: metric === 'belasting' && state.hour >= 0 ? state.hour : null,
     weight: klein || state.level === 'ls' || (v === 'regio' && state.aud === 'woningen' && keten) ? 'adr' : 'opp',
     withOwn: w => ({ ...req, own: { ...own, A: OWN[w] } }), battNet: () => ({ ...req, own: { A: OWN.laden, I: OWN.ontladen } }) };
 }
 
 /* ---------- waarden naar kleuren ---------- */
-const QSTEP = { hex: [10, 25, 50, 100], os: [10, 25, 50, 100], ks: [50, 100, 200, 400], region: [200, 400, 800, 1600] };
-const MSTEP = { hex: [0.1, 0.2], os: [1, 3, 8, 15], ks: [40, 70, 110], region: [250, 500, 1000] };
+const QSTEP = { hex: [10, 25, 50, 100], gebied: [10, 25, 50, 100], tennet: [250, 500, 1000, 2000] }, MSTEP = { gebied: [1, 3, 8, 15], tennet: [50, 100, 250, 500] };
+const GEEN = { label: 'Geen cijfer', v: '--geen' };          // de netbeheerder geeft voor dit gebied geen getal
 const ranges = t => t.map((v, i) => i ? `${fmtMW(t[i - 1])} – ${fmtMW(v)}` : `tot ${fmtMW(v)}`).concat(`meer dan ${fmtMW(t[t.length - 1])}`);
 function binning(d) {
   const st = cur.statusUnits(), u = d.metric === 'status' ? st : grid.computeUnits({ gran: d.gran, els: d.els, req: d.req, yi: d.yi, metric: d.metric, hour: d.hour, cat: d.cat }), n = u.n, bin = new Uint8Array(n); let items, title = METRICS[d.metric], pats = null;
-  const step = (t, zero) => { for (let i = 0; i < n; i++) { const v = u.val[i]; bin[i] = zero && v <= 0 ? 0 : t.filter(x => v >= x).length + (zero ? 1 : 0); } };
+  const step = (t, zero) => { for (let i = 0; i < n; i++) { const v = u.val[i]; bin[i] = v < 0 ? t.length + 1 + (zero ? 1 : 0) : zero && v <= 0 ? 0 : t.filter(x => v >= x).length + (zero ? 1 : 0); } };
   if (d.metric === 'status') { bin.set(st.status); items = statusLabels(d).map((label, i) => ({ label, v: '--s' + i, icon: 's' + i })); pats = [null, null, 'dots', 'hatch']; }
   else if (d.metric === 'knelpunt') {
-    const G = { ehs: 1, hs: 2, ms: 3, ls: 4 }, col = ['--q0', '--q5', '--q4', '--q3', '--q1'];
+    const G = { hs: 1, ms: 2, ls: 3 }, col = ['--q0', '--q5', '--q3', '--q1'];
     for (let i = 0; i < n; i++) bin[i] = st.status[i] < 2 ? 0 : G[CHAIN[st.bott[i]].group];
-    items = ['Geen knelpunt', ...RUNGS.map(r => `${r.name}, ${r.kv}`)].map((label, i) => ({ label, v: col[i] })).filter((_, i) => !i || d.els.some(k => G[CHAIN[k].group] === i)); title = 'Knelpunt zit in';
+    items = ['Geen knelpunt', ...RUNGS.map(r => r.name)].map((label, i) => ({ label, v: col[i] })).filter((_, i) => !i || d.els.some(k => G[CHAIN[k].group] === i)); title = 'Knelpunt zit in';
     const idx = items.map(it => col.indexOf(it.v)); for (let i = 0; i < n; i++) bin[i] = idx.indexOf(bin[i]);
   } else if (d.metric === 'jaar') {
-    for (let i = 0; i < n; i++) { const y = u.val[i]; bin[i] = y < 0 ? 5 : y === d.yi ? 0 : Math.min(4, Math.ceil(y / 2)); }
-    items = [d.yi ? `Ruimte in ${state.year}` : 'Nu al ruimte', '2027–2028', '2029–2030', '2031–2032', '2033–2035', 'Na 2035'].map((label, i) => ({ label, v: '--q' + i })); title = 'Ruimte vanaf';
+    for (let i = 0; i < n; i++) { const y = u.val[i]; bin[i] = y < 0 ? 5 : y === d.yi ? 0 : y <= 3 ? 1 : y <= 6 ? 2 : y <= 8 ? 3 : 4; }
+    items = [d.yi ? `Ruimte in ${state.year}` : 'Nu al ruimte', '2027–2029', '2030–2032', '2033–2034', '2035–2036', 'Later of onbekend'].map((label, i) => ({ label, v: '--q' + i })); title = 'Ruimte vanaf';
   } else if (d.metric === 'wachtrij') { const t = QSTEP[d.gran]; step(t, true); items = ['Geen wachtrij', ...ranges(t)].map((label, i) => ({ label, v: '--q' + i })); }
-  else if (d.metric === 'max') { const t = MSTEP[d.gran]; step(t, true); items = [d.cat.min && d.gran !== 'hex' ? `minder dan ${fmtMW(CATS.find(c => c.gran === d.gran).min)}` : 'Niets', ...ranges(t)].map((label, i) => ({ label: d.gran === 'region' && i === t.length + 1 ? `meer dan ${fmtMW(t[t.length - 1])}` : label, v: '--q' + (t.length === 2 ? [0, 1, 3, 5][i] : t.length === 3 ? [0, 1, 2, 4, 5][i] : i) })); title = 'Past hooguit'; }
-  else { step([0.5, 0.7, 0.85, 1.0001]); items = ['tot 50%', '50 – 70%', '70 – 85%', '85 – 100%', 'boven 100%'].map((label, i) => ({ label, v: '--q' + (i + 1) })); title = d.hour == null ? 'Belasting op de piek' : `Belasting om ${uur(d.hour)}`; }
+  else if (d.metric === 'max') { const t = MSTEP[d.gran], rs = ranges(t); if (d.gran === 'gebied') rs[4] = '15 – 20\u00a0MW of meer'; step(t, true); items = [...['Niets', ...rs].map((label, i) => ({ label, v: '--q' + i })), GEEN]; title = 'Past hooguit'; }
+  else { step([0.5, 0.7, 0.85, 1.0001]); items = [...['tot 50%', '50 – 70%', '70 – 85%', '85 – 100%', 'boven 100%'].map((label, i) => ({ label, v: '--q' + (i + 1) })), ...(d.echt ? [GEEN] : [])]; title = d.hour == null ? 'Bezet op de piek' : `Bezet om ${uur(d.hour)}`; }
   const share = new Float64Array(items.length), map = grid.unitOfHex[d.gran], w = d.weight === 'adr' ? hex.adr : hex.opp; let tot = 0;
   for (let i = 0; i < hex.n; i++) { share[bin[map(i)]] += w[i]; tot += w[i]; }
   items.forEach((it, i) => { it.share = share[i] / tot; });
@@ -71,30 +73,34 @@ function binning(d) {
 /* ---------- kaart ---------- */
 const map = createMap($('#stage'), geo, grid, { onClick: p => { if (p) pick(p); else unselect(); }, onHover: hover, onZoom: zoomed });
 function titel(d) {
-  if (!d.keten) return `${RUNGS.find(r => r.k === state.level).name}-net, ${DIRW[d.dir]}`;
+  if (!d.keten) return `${RUNGS.find(r => r.k === state.level).name}, ${DIRW[d.dir]}`;
   if (d.view === 'thuis') return `Kan ${HOME[state.home].een}${d.zwaar ? ' met zwaardere aansluiting' : ''}?`.replace('Kan zonnepanelen', 'Kunnen zonnepanelen');
   if (d.view === 'opwek') return `${TECH[state.tech][0]} van ${fmtMW(d.mw)}`;
   if (d.view === 'regio') return cap1(AUD[state.aud].een) + (d.dir === 'I' ? ', invoeding' : '');
   if (d.view === 'expert') return `Keten tot ${d.cat.punt}, ${DIRW[d.dir]}`;
   return `${fmtMW(d.mw)} ${DIRW[d.dir]}`;
 }
-const legSub = d => `${state.year}, ${GRANW[d.gran]}`;
+const legSub = d => `${state.year}, ${GRANW[d.gran]}${d.echt ? '' : ', voorbeeld'}`;
+// één bol per voedingsgebied, of per gebied van TenneT als alleen de hoogspanning telt
+const bollen = (() => {
+  const perVg = vg.filter(v => v.hexes.length).map(v => ({ x: v.x, y: v.y, k: 1, i: gebied.findIndex(g => g.vg === v.id) })), perT = {};
+  for (const d of ['a', 'i']) { const m = new Map(); for (const t of tennet) { const l = m.get(t[d]); if (!l || l.hexes.length < t.hexes.length) m.set(t[d], t); } perT[d] = [...m.values()].filter(t => t.hexes.length).map(t => { const [x, y] = grid.posOf.tennet(t.id); return { x, y, k: 0, i: t.id }; }); }
+  return d => { const fijn = d.els.includes(1), l = (fijn ? perVg : perT[d.req.dirs[0] === 'I' ? 'i' : 'a']).map(p => ({ ...p, q: grid.queue(p.k, p.i, d.req.dirs, d.yi) })).filter(p => p.q > 0); return l.map(p => ({ x: p.x, y: p.y, r: (small.matches ? 0.75 : 1) * Math.min(26, 1.5 + Math.sqrt(p.q) * (fijn ? 1.05 : 0.5)) })); };
+})();
+// per plek op de kaart telt de eerstvolgende uitbreiding; is alles klaar, dan de laatste
+function uitbreidingen(d) {
+  const m = new Map(); for (const p of grid.projects) { if (!d.els.includes(p.k) || p.x == null) continue; const q = `${Math.round(p.x)}|${Math.round(p.y)}`, o = m.get(q); if (!o || (o.year <= state.year ? p.year > o.year : p.year > state.year && p.year < o.year)) m.set(q, p); }
+  return [...m.values()];
+}
 function drawMap() {
   const d = cur.d, b = cur.bins, L = state.layers, lvl = state.level, key = d.zwaar ? 'ms' : d.cat.key;
-  const want = d.keten ? { ls: [0, 0, 1], ws: [2, 2, 2], ms: [2, 2, 2], os: [2, 2, 2], hs: [2, 2, 0], ehs: [2, 0, 0] }[key] : { ehs: [2, 0, 0], hs: [1, 2, 0], ms: [0, 1, 2], ls: [0, 0, 1] }[lvl];
-  const own = d.metric === 'status' && (d.view === 'expert' || !d.keten), sc = [0, 1, 2, 3].map(i => css('--s' + i)), kaal = { mw: 0, dirs: d.req.dirs };
-  const fill = (gran, k) => own ? i => sc[grid.evaluate(grid.chain(gran, i), [k], kaal, d.yi).s] : null;
-  let queue = null;
-  if (L.queue) {
-    const fijn = d.gran === 'hex' || d.gran === 'os', arr = fijn ? os : koppel;
-    queue = arr.map((s, i) => ({ x: s.x, y: s.y, q: grid.unitQueue(fijn ? 'os' : 'ks', i, d.req.dirs, d.yi) })).filter(q => q.q > 0).map(q => ({ x: q.x, y: q.y, r: Math.min(26, 1.5 + Math.sqrt(q.q) * (fijn ? 1.05 : 0.7)) }));
-  }
+  const want = d.keten ? { ls: [0, 0, 1], ws: [2, 2, 2], ms: [2, 2, 2], os: [2, 2, 2], hs: [2, 2, 0], ehs: [2, 1, 0] }[key] : { hs: [2, 2, 0], ms: [0, 1, 2], ls: [0, 0, 1] }[lvl];
   map.setView({ gran: d.gran, colors: b.items.map(i => css(i.v)), bin: state.hide.size ? b.bin.map(v => state.hide.has(v) ? 255 : v) : b.bin, patterns: state.patterns ? b.pats : null,
-    net: L.lines ? { ehs: want[0], hs: want[1], ms: want[2] } : { ehs: 0, hs: 0, ms: 0 }, st: L.stations ? { ks: want[0] || want[1] ? 1 : 0, os: want[1] || want[2] ? (lvl === 'ms' || lvl === 'hs' ? 2 : 1) : 0 } : { ks: 0, os: 0 },
-    layers: L, year: state.year, projects: L.projects ? grid.projects.filter(p => d.els.includes(p.k)) : null, queue, ksFill: fill('ks', 1), osFill: fill('os', 3), dir: d.dir });
+    net: L.lines ? { ehs: want[0], hs: want[1], ms: want[2] } : { ehs: 0, hs: 0, ms: 0 }, st: L.stations ? { ks: want[0] ? 1 : 0, os: want[1] || want[2] ? (lvl === 'ms' || lvl === 'hs' ? 2 : 1) : 0 } : { ks: 0, os: 0 },
+    layers: L, year: state.year, projects: L.projects ? uitbreidingen(d) : null, queue: L.queue && d.echt ? bollen(d) : null, dir: d.dir });
 }
 function drawMarks() {
-  map.setPins(state.saved.filter(h => !state.sel || state.sel.hex !== h).map(h => ({ x: hex.x[h], y: hex.y[h], label: String(state.saved.indexOf(h) + 1), color: css('--ink') })));
+  map.setPins(state.saved.map((c, i) => ({ h: plek(c).hex, i })).filter(p => !state.sel || state.sel.hex !== p.h).map(p => ({ x: hex.x[p.h], y: hex.y[p.h], label: String(p.i + 1), color: css('--ink') })));
   map.setGemeente(state.view === 'regio' && state.gem != null ? gemeenten[state.gem] : null); map.setSelection(state.sel);
 }
 function zoomed(k) {
@@ -112,17 +118,17 @@ const hideTip = () => { tip.hidden = true; };
 function hover(p, x, y) {
   if (!p || !cur.d) return hideTip();
   const d = cur.d, u = grid.unitOfHex[d.gran](p.hex), st = cur.statusUnits(), s = st.status[u], b = cur.bins, it = b.items[b.bin[u]];
-  const naam = d.gran === 'hex' ? panels.plaatsnaam(p.hex) : d.gran === 'os' ? `Onderstation ${os[u].name}` : d.gran === 'ks' ? `Rond koppelstation ${koppel[u].name}` : `EHS-regio ${geo.regions[u].name}`;
+  const naam = (d.gran === 'tennet' ? 'TenneT-gebied ' : '') + (d.gran === 'hex' ? panels.plaatsnaam(p.hex) : panels.naamVan(d.gran, u, d)), v = b.u.val[u];
   let extra = '';
-  if (d.metric === 'belasting') extra = `${pct(b.u.val[u])} belast`; else if (d.metric === 'max') extra = b.u.val[u] > 0 ? `Past hooguit ${fmtMW(b.u.val[u])}` : `Past: ${b.items[0].label.toLowerCase()}`; else if (d.metric === 'wachtrij') extra = b.u.val[u] > 0 ? `Wachtrij ${fmtMW(b.u.val[u])}` : 'Geen wachtrij';
-  else if (d.metric === 'jaar') extra = b.u.val[u] < 0 ? 'Ruimte na 2035' : b.u.val[u] === d.yi ? b.items[0].label : `Ruimte vanaf ${YEARS[b.u.val[u]]}`; else extra = `${s >= 2 ? 'Knelpunt' : 'Krapste schakel'}: ${CHAIN[st.bott[u]].short}, ${pct(st.val[u])}`;
+  if (d.metric === 'belasting') extra = v < 0 ? 'De netbeheerder geeft geen cijfer' : `${pct(v)} bezet`; else if (d.metric === 'max') extra = v > 0 ? `Past hooguit ${fmtMW(v)}${d.gran === 'gebied' && v >= REGIO_MAX ? ' of meer' : ''}` : v < 0 ? 'Er is ruimte, maar de netbeheerder geeft geen getal' : 'Er past nu niets bij'; else if (d.metric === 'wachtrij') extra = v > 0 ? `Wachtrij ${fmtMW(v)}` : 'Geen wachtrij';
+  else if (d.metric === 'jaar') extra = v < 0 ? 'Ruimte na 2036 of onbekend' : v === d.yi ? b.items[0].label : `Ruimte vanaf ${YEARS[v]}`; else extra = `${s >= 2 ? 'Knelpunt' : 'Krapste schakel'}: ${CHAIN[st.bott[u]].short}${st.val[u] >= 0 ? `, ${pct(st.val[u])} bezet` : ''}`;
   const kop = d.view === 'regio' ? gemeenten[hex.gem[p.hex]].name : naam;
   showTip(`<b>${esc(kop)}</b>${d.metric === 'status' || d.metric === 'knelpunt' ? `<span class="st s${s}"><i class="ico">${icon('s' + s, '')}</i>${esc(statusLabels(d)[s])}</span><br>` : `<span>${esc(b.title === 'Knelpunt zit in' ? it.label : '')}</span>`}${extra}`, x, y);
 }
 
 /* ---------- kiezen ---------- */
 function select(h, o = {}) {
-  state.sel = { hex: h, x: o.x ?? hex.x[h], y: o.y ?? hex.y[h] }; state.tab = 'antw'; render({ marks: 1, panel: 1, top: 1 }); sheet.open('half', true);
+  state.sel = { hex: h, x: o.x ?? hex.x[h], y: o.y ?? hex.y[h], geb: o.geb, pc: o.pc }; state.tab = 'antw'; render({ marks: 1, panel: 1, top: 1 }); sheet.open('half', true);
   if (o.fly !== false) map.flyTo(state.sel.x, state.sel.y, o.k || Math.max(map.scale(), cur.d.gran === 'hex' ? 5 : 2.6));
   else if (small.matches) map.flyTo(state.sel.x, state.sel.y, map.scale(), 350);
 }
@@ -149,7 +155,7 @@ function askLive() {
   if (document.activeElement !== t) { const kw = d.mw < 1; u.value = kw ? '0.001' : '1'; t.value = nf(kw ? d.mw * 1000 : d.mw, !kw && d.mw % 1 ? 1 : 0); t.removeAttribute('aria-invalid'); }
   if (document.activeElement !== sl) sl.value = toSlider(d.mw, p); sl.style.setProperty('--v', sl.value / 10 + '%'); sl.setAttribute('aria-valuetext', fmtMW(d.mw));
   const c = catFor(d.mw); for (const el of $$('#zones span')) el.classList.toggle('on', el.dataset.cat === c.key);
-  $('#conn').innerHTML = `U sluit aan op <b>${c.conn}</b>. ${c.els.length === 1 ? 'Alleen het landelijke net telt mee' : `${c.els.length} van de 7 schakels tellen mee`}.`;
+  $('#conn').innerHTML = `U sluit aan op <b>${c.conn}</b>. ${c.els.length === 1 ? 'Alleen de ruimte bij TenneT telt dan mee' : 'De ruimte op het regionale net en bij TenneT telt mee'}.`;
 }
 function renderAsk() {
   const v = state.view, V = VIEWS[v]; let h = `<h1>${V.h}</h1><p class="lede">${V.lede}</p>`;
@@ -157,7 +163,7 @@ function renderAsk() {
   const dir = field('Richting', seg('dir', 'Richting', [['A', 'Afname'], ['I', 'Invoeding']], state.dir));
   if (v === 'thuis') {
     h += field('Wat wilt u aansluiten?', keus('home', [['warmtepomp', 'pomp', 'Warmtepomp'], ['laadpaal', 'laad', 'Laadpaal'], ['zon', 'opwek', 'Zonnepanelen']], state.home, 'k3'));
-    h += field('Uw aansluiting', keus('zwaar', [[0, '', 'Ik houd mijn aansluiting', 'Alleen het net in uw buurt telt'], [1, '', 'Zwaarder of nieuw', 'Sinds juli 2026 telt het hele net, met wachtlijst']], state.zwaar ? 1 : 0, 'k1'));
+    h += field('Uw aansluiting', keus('zwaar', [[0, '', 'Ik houd mijn aansluiting', 'Alleen het net in uw buurt telt. Voorbeeldcijfers'], [1, '', 'Zwaarder of nieuw', 'Sinds juli 2026 telt het hele net, met wachtlijst. Officiële cijfers']], state.zwaar ? 1 : 0, 'k1'));
   } else if (v === 'bedrijf') {
     h += power(PW.bedrijf) + `<div class="field">${chips('Voorbeelden', PRESETS.map(([l, mw, w]) => chip('preset', `${mw}|${w}`, l, state.dir === 'A' && Math.abs(state.power - mw) < 1e-9 && state.own === w, ` data-tip="${l}|${fmtMW(mw)}, ${OWNS[w][0].toLowerCase()}"`)).join(''), 'sm')}</div>`;
     h += dir; if (state.dir === 'A') h += field('Wanneer gebruikt u het?', `<select id="own" aria-label="Wanneer gebruikt u het?">${Object.entries(OWNS).map(([k, [a, b]]) => `<option value="${k}"${k === state.own ? ' selected' : ''}>${a} (${b})</option>`).join('')}</select>`);
@@ -173,7 +179,7 @@ function renderAsk() {
 }
 function renderLadder() {
   const d = cur.d, rel = new Set(d.cat.els.map(k => CHAIN[k].group)), at = CHAIN[d.cat.at].group, open = state.lad ?? state.view !== 'thuis';
-  const mini = k => { const lv = LEVELS[k], u = grid.computeUnits({ gran: lv.gran, els: lv.els, req: { mw: 0, dirs: d.req.dirs }, yi: d.yi, metric: 'status' }), sh = grid.distribution(u, k === 'ls' ? 'adr' : 'opp'); return statusBar(sh, T.ST_SHORT.map(s => `${RUNGS.find(r => r.k === k).name} in ${state.year}: ${s}`)); };
+  const mini = k => { const lv = LEVELS[k], u = grid.computeUnits({ gran: lv.gran, els: lv.els, req: { mw: 0, dirs: d.req.dirs }, yi: d.yi, metric: 'status' }), sh = grid.distribution(u, k === 'ls' ? 'adr' : 'opp'); return statusBar(sh, T.ST_SHORT[k === 'ls' ? 'voorbeeld' : 'echt'].map(s => `${RUNGS.find(r => r.k === k).name} in ${state.year}: ${s}`)); };
   $('#ladder').innerHTML = `<details class="wat lad" data-det="lad"${open ? ' open' : ''}><summary><h2>Netvlakken</h2>${icon('down')}</summary><p class="note">Kies één netvlak, of laat de zwakste schakel de kleur bepalen.</p>
     <button type="button" class="rung" data-act="level" data-v="keten" data-fk="lv-keten" aria-pressed="${d.keten}">${icon('keten')}<span><b>Hele keten</b><small>Zwakste schakel tot en met ${d.cat.punt}</small></span></button>
     ${RUNGS.map(r => `<button type="button" class="rung${d.keten && !rel.has(r.k) ? ' dim' : ''}" data-act="level" data-v="${r.k}" data-fk="lv-${r.k}" aria-pressed="${state.level === r.k}"><span class="bus bus-${r.k}"></span><span><b>${r.name}</b><span class="kv">${r.kv}</span><small>${r.sub}</small>${open ? mini(r.k) : ''}</span>${d.keten && at === r.k ? `<span class="tag">${d.view === 'thuis' ? 'uw woning' : 'aansluitpunt'}</span>` : ''}</button>${r.tf ? `<div class="tf"><span class="tfs"></span>${r.tf}</div>` : ''}`).join('')}</details>`;
@@ -194,10 +200,10 @@ function renderWat() {
 
 /* ---------- legenda, lagen, tijd ---------- */
 function renderLegend() {
-  const d = cur.d, b = cur.bins, L = state.layers, M = VIEW_METRICS[d.view].filter(m => (m !== 'knelpunt' || d.els.length > 1) && (m !== 'max' || d.keten)), open = $('#leg').classList.contains('open');
+  const d = cur.d, b = cur.bins, L = state.layers, M = VIEW_METRICS[d.view].filter(m => kan(m, d.els, d.keten, d.echt)), open = $('#leg').classList.contains('open');
   const sw = (it, i) => `<span class="sw ${it.icon || ''} ${state.patterns && b.pats && b.pats[i] || ''}" style="background-color:var(${it.v})">${it.icon ? icon(it.icon, '') : ''}</span>`;
   const keys = [];
-  if (L.queue) keys.push('bol: wachtrij'); if (L.projects) keys.push('ruit: uitbreiding'); if (L.operators) keys.push('streeplijn: grens netbeheerder'); if (L.stations) keys.push('vierkant: koppelstation', 'rondje: onderstation'); if (state.sel) keys.push('blauwe lijn: route naar het landelijke net');
+  if (L.queue && d.echt) keys.push('bol: wachtrij'); if (L.projects && d.echt) keys.push('ruit: eerstvolgende uitbreiding'); if (L.operators) keys.push('streeplijn: grens netbeheerder'); if (L.stations) keys.push('vierkant: koppelstation', 'rondje: onderstation'); if (state.sel) keys.push('blauwe lijn: route naar het landelijke net');
   $('#leg').innerHTML = `<button type="button" class="toe" data-act="leg" data-fk="leg" aria-expanded="${open}"><span><b>${esc(titel(d))}</b><small>${d.metric === 'status' ? legSub(d) : esc(b.title) + ', ' + state.year}</small><span class="mk">${b.items.map((it, i) => sw(it, i) + (it.icon ? `<em>${pct(it.share)}</em>` : '')).join('')}</span></span>${icon('down')}</button>
     <h2>${esc(titel(d))}</h2><p class="sub">${legSub(d)}</p><div class="in">
     ${M.length > 1 ? `<label class="kleur">Kleur <select id="metric" aria-label="Wat de kaart kleurt">${M.map(m => `<option value="${m}"${m === d.metric ? ' selected' : ''}>${METRICS[m]}</option>`).join('')}</select></label>` : ''}
@@ -208,8 +214,8 @@ const KD = { lines: '<path d="M1 7h20" stroke-width="2.4"/>', stations: '<rect x
 const renderLagen = () => { $('#lagen').innerHTML = `<h3>Op de kaart</h3>${Object.entries(LAYERS).map(([k, l]) => `<label><input type="checkbox" id="l-${k}" data-layer="${k}"${state.layers[k] ? ' checked' : ''}>${l}<span class="kd"><svg viewBox="0 0 22 14">${KD[k]}</svg></span></label>`).join('')}<hr><label><input type="checkbox" id="patronen"${state.patterns ? ' checked' : ''}>Patronen bij de kleuren</label>`; };
 let yearToken = 0;
 function renderTijd(alles) {
-  const d = cur.d, klaar = grid.projects.filter(p => p.big && p.year <= state.year && d.els.includes(p.k)).length, el = $('#jaren');
-  $('#jaar').textContent = state.year; $('#jaarhint').textContent = d.yi === 0 ? 'De stand van nu' : `Prognose. ${nf(klaar)} ${klaar === 1 ? 'uitbreiding' : 'uitbreidingen'} klaar`;
+  const d = cur.d, klaar = grid.projects.filter(p => p.year <= state.year && d.els.includes(p.k)).length, el = $('#jaren');
+  $('#jaar').textContent = state.year; $('#jaarhint').textContent = d.yi === 0 ? 'De stand van nu' : !d.echt ? 'Prognose, voorbeeld' : `Prognose. ${nf(klaar)} ${klaar === 1 ? 'uitbreiding' : 'uitbreidingen'} klaar`;
   el.setAttribute('aria-valuenow', state.year);
   if (!el.children.length) el.innerHTML = YEARS.map(y => `<div class="jr" data-y="${y}"><span></span><small><i style="display:inline;font-style:normal">20</i>${String(y).slice(2)}</small></div>`).join('');
   $$('.jr', el).forEach((c, i) => c.classList.toggle('cur', i === d.yi));
@@ -218,19 +224,19 @@ function renderTijd(alles) {
     vul(d.yi); let y = 0; const verder = () => { if (my !== yearToken) return; const t = performance.now(); while (y < YEARS.length && performance.now() - t < 12) { if (y !== d.yi) vul(y); y++; } if (y < YEARS.length) setTimeout(verder, 8); }; setTimeout(verder, 30);
   }
   const uur24 = d.metric === 'belasting'; $('#urenblok').hidden = !uur24; if (!uur24) return;
-  const n = grid.countOf[d.gran], gem = h => { let s = 0, w = 0; for (let u = 0; u < n; u++) { const ix = grid.chain(d.gran, u); for (const k of d.els) for (const r of d.req.dirs) { s += grid.load(k, ix[k], r, d.yi, h); w++; } } return s / w; };
+  const n = grid.countOf[d.gran], gem = h => { let s = 0, w = 0; for (let u = 0; u < n; u++) { const ix = grid.chain(d.gran, u); for (const k of d.els) for (const r of d.req.dirs) { const v = grid.load(k, ix[k], r, d.yi, h); if (v >= 0) { s += v; w++; } } } return w ? s / w : 0; };
   const v = Array.from({ length: 24 }, (_, h) => gem(h)), piek = gem(null), mx = Math.max(piek, ...v), ub = $('#uren');
-  ub.innerHTML = [-1, ...v.keys()].map(h => { const val = h < 0 ? piek : v[h]; return `<div class="ur${h < 0 ? ' piek' : ''}${h === state.hour ? ' cur' : ''}" data-h="${h}" data-tip="${h < 0 ? 'Drukste moment' : uur(h)}|gemiddeld ${pct(val)} belast"><i style="height:${(val / mx * 100).toFixed(1)}%"></i><small>${h < 0 ? 'piek' : h % 6 ? '' : String(h).padStart(2, '0')}</small></div>`; }).join('');
-  $('#uur').textContent = state.hour < 0 ? 'Piek' : uur(state.hour); $('#uurhint').textContent = state.hour < 0 ? 'Het drukste moment' : `Gemiddeld ${pct(v[state.hour])} belast`; ub.setAttribute('aria-valuenow', state.hour); ub.setAttribute('aria-valuetext', state.hour < 0 ? 'piek' : uur(state.hour));
+  ub.innerHTML = [-1, ...v.keys()].map(h => { const val = h < 0 ? piek : v[h]; return `<div class="ur${h < 0 ? ' piek' : ''}${h === state.hour ? ' cur' : ''}" data-h="${h}" data-tip="${h < 0 ? 'Drukste moment' : uur(h)}|gemiddeld ${pct(val)} bezet"><i style="height:${(val / mx * 100).toFixed(1)}%"></i><small>${h < 0 ? 'piek' : h % 6 ? '' : String(h).padStart(2, '0')}</small></div>`; }).join('');
+  $('#uur').textContent = state.hour < 0 ? 'Piek' : uur(state.hour); $('#uurhint').textContent = state.hour < 0 ? 'Het drukste moment' : `Gemiddeld ${pct(v[state.hour])} bezet`; ub.setAttribute('aria-valuenow', state.hour); ub.setAttribute('aria-valuetext', state.hour < 0 ? 'piek' : uur(state.hour));
 }
 function renderKop() {
   const d = cur.d, el = $('#kop');
-  if (state.sel) { const a = panels.analyse(state.sel, d), l = a.labels[a.ev.s]; el.innerHTML = `<div class="kt s${a.ev.s}"><i class="ico">${icon('s' + a.ev.s, '')}</i><span><b>${esc(a.naam)}</b><small>${esc(l)}${a.fy !== d.yi ? `, ruimte ${a.fy < 0 ? 'na 2035' : 'vanaf ' + a.fyTxt}` : a.op ? ` tot ${YEARS[a.tot + 1]}` : ''}</small></span></div>`; return; }
+  if (state.sel) { const a = panels.analyse(state.sel, d), l = a.labels[a.ev.s]; el.innerHTML = `<div class="kt s${a.ev.s}"><i class="ico">${icon('s' + a.ev.s, '')}</i><span><b>${esc(a.naam)}</b><small>${esc(l)}${a.fy !== d.yi ? `, ruimte ${a.fyTxt === 'onbekend' ? 'onbekend' : 'vanaf ' + a.fyTxt}` : a.op ? ` tot ${YEARS[a.tot + 1]}` : ''}</small></span></div>`; return; }
   const sh = grid.distribution(cur.statusUnits(), d.weight, state.view === 'regio' && state.gem != null ? gemeenten[state.gem].hexes : null);
   el.innerHTML = `<b>${state.view === 'regio' && state.gem != null ? esc(gemeenten[state.gem].name) + ': ruimte' : 'Ruimte'} op ${pct(sh[0] + sh[1])} van ${d.weight === 'adr' ? 'de adressen' : 'het land'}</b><small>${state.view !== 'regio' ? 'Tik op de kaart of zoek een plek' : state.gem != null ? `${cap1(AUD[state.aud].een)}, ${state.year}` : 'Tik op een gemeente voor de cijfers'}</small>`;
 }
 function renderPanel() {
-  const d = cur.d, el = $('#panel'), key = `${state.view}|${state.sel ? state.sel.hex : ''}|${state.gem}`;
+  const d = cur.d, el = $('#panel'), key = `${state.view}|${state.sel ? plekCode(state.sel) : ''}|${state.gem}`;
   el.innerHTML = state.sel ? panels.detail(d) : state.view === 'regio' && state.gem != null ? panels.gemeente(d) : panels.overview(d);
   if (el.dataset.key !== key) { el.dataset.key = key; $('#antw').scrollTop = 0; }
 }
@@ -244,6 +250,7 @@ function flush() {
   if (w.map || w.ask) { cur.d = derive(); const sig = JSON.stringify([cur.d.view, cur.d.els, cur.d.gran, cur.d.weight, cur.d.req.mw, cur.d.dir, cur.d.klein, cur.d.zwaar, state.own, state.tech, state.batt, state.home, state.aud, state.sc]); w.jaren = sig !== cur.sig; if (w.jaren) { cur.cache.clear(); cur.sig = sig; } cur.bins = binning(cur.d); for (const i of state.hide) if (i >= cur.bins.items.length) state.hide.delete(i); }
   else if (w.kleur) { cur.d = derive(); cur.bins = binning(cur.d); }
   if (w.view) { $$('#views button').forEach(b => { const aan = b.dataset.v === state.view; b.setAttribute('aria-pressed', aan); if (aan && small.matches) b.scrollIntoView({ inline: 'center', block: 'nearest' }); }); renderLagen(); }
+  if (w.map || w.ask) $('#proto').textContent = cur.d.bron;
   if (w.ask) renderAsk(); else if (w.map) askLive();
   if (w.marks && !w.map && !w.ask && !w.lagen) renderLegend();
   if (w.map || w.ask || w.kleur || w.lagen) { drawMap(); renderLegend(); renderTijd(false); }
@@ -267,7 +274,7 @@ let timer = null, playing = null;
 function stop() { clearInterval(timer); timer = playing = null; for (const [i, l] of [['play', 'Speel de jaren af'], ['hplay', 'Speel de dag af']]) { $(`#${i} use`).setAttribute('href', '#i-play'); $('#' + i).setAttribute('aria-label', l); } }
 function play(kind) {
   const was = playing; stop(); if (was === kind) return; playing = kind; const id = kind === 'jaar' ? 'play' : 'hplay'; $(`#${id} use`).setAttribute('href', '#i-pause'); $('#' + id).setAttribute('aria-label', 'Pauze');
-  if (kind === 'jaar') { if (state.year === 2035) setYear(2026, { play: 1 }); timer = setInterval(() => { if (state.year >= 2035) return stop(); setYear(state.year + 1, { play: 1 }); }, 1100); }
+  if (kind === 'jaar') { const eind = YEARS[YEARS.length - 1]; if (state.year === eind) setYear(YEARS[0], { play: 1 }); timer = setInterval(() => { if (state.year >= eind) return stop(); setYear(state.year + 1, { play: 1 }); }, 1100); }
   else timer = setInterval(() => { state.hour = (state.hour + 1) % 24; render({ map: 1, rest: 1 }); }, 650);
 }
 
@@ -297,8 +304,8 @@ const ACT = {
   groei: v => scen({ groei: +v }), uitstel: v => scen({ vertraging: +v }), flex: v => scen({ flex: +v }), basis: () => scen(BASIS),
   unsel: () => { state.sel = null; render({ marks: 1, panel: 1, top: 1 }); }, ungem: () => { state.gem = null; render({ marks: 1, panel: 1, top: 1 }); map.reset(); }, gem: v => openGem(+v), prov: v => { const b = [Infinity, Infinity, -Infinity, -Infinity]; gemeenten.filter(g => g.prov === v).forEach(g => { b[0] = Math.min(b[0], g.box[0]); b[1] = Math.min(b[1], g.box[1]); b[2] = Math.max(b[2], g.box[2]); b[3] = Math.max(b[3], g.box[3]); }); map.fit(b); },
   goto: (_, el) => goto(+el.dataset.x, +el.dataset.y),
-  save: () => { const h = state.sel.hex, i = state.saved.indexOf(h); if (i >= 0) { state.saved.splice(i, 1); toast('Uit de vergelijking gehaald'); } else if (state.saved.length >= 4) return toast('U kunt vier plekken bewaren'); else { state.saved.push(h); toast(state.saved.length > 1 ? 'Bewaard. Klik op Vergelijk' : 'Bewaard. Kies nog een plek om te vergelijken'); } store.set(); render({ marks: 1, panel: 1 }); },
-  cmpdel: v => { state.saved = state.saved.filter(h => h !== +v); store.set(); render({ marks: 1, panel: 1 }); openCmp(); }, cmpgo: v => { dlg.close(); select(+v); },
+  save: () => { const h = plekCode(state.sel), i = state.saved.indexOf(h); if (i >= 0) { state.saved.splice(i, 1); toast('Uit de vergelijking gehaald'); } else if (state.saved.length >= 4) return toast('U kunt vier plekken bewaren'); else { state.saved.push(h); toast(state.saved.length > 1 ? 'Bewaard. Klik op Vergelijk' : 'Bewaard. Kies nog een plek om te vergelijken'); } store.set(); render({ marks: 1, panel: 1 }); },
+  cmpdel: v => { state.saved = state.saved.filter(h => h !== +v); store.set(); render({ marks: 1, panel: 1 }); openCmp(); }, cmpgo: v => { dlg.close(); const p = plek(+v); select(p.hex, p); },
   copy: () => copy(panels.summary(cur.d, panels.analyse(state.sel, cur.d)) + '\n' + link(), 'Samenvatting gekopieerd'), copygem: () => copy(panels.gemText(cur.d), 'Cijfers gekopieerd, plak ze in een spreadsheet'),
   more: () => { state.listN += 20; render({ panel: 1 }); }, gemby: v => { state.gemBy = v; render({ panel: 1 }); }, gemsort: v => { state.gemSort = v; render({ panel: 1 }); }, sort: v => { state.sort = { k: v, d: state.sort.k === v ? -state.sort.d : v === 'n' || v === 'py' ? 1 : -1 }; render({ panel: 1 }); },
 };
@@ -336,11 +343,11 @@ function balk(el, attr, set, min, max, get) {
   el.addEventListener('pointerdown', e => { aan = true; el.setPointerCapture(e.pointerId); at(e); }); el.addEventListener('pointermove', e => { if (aan) at(e); }); for (const n of ['pointerup', 'pointercancel']) el.addEventListener(n, () => { aan = false; });
   el.addEventListener('keydown', e => { const s = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key], v = e.key === 'Home' ? min : e.key === 'End' ? max : s ? Math.max(min, Math.min(max, get() + s)) : null; if (v == null) return; e.preventDefault(); set(v); });
 }
-balk($('#jaren'), 'y', y => setYear(y), 2026, 2035, () => state.year);
+balk($('#jaren'), 'y', y => setYear(y), YEARS[0], YEARS[YEARS.length - 1], () => state.year);
 balk($('#uren'), 'h', h => { if (h === state.hour) return; stop(); state.hour = h; render({ map: 1, rest: 1 }); }, -1, 23, () => state.hour);
 
 /* ---------- zoeken, blad, maten ---------- */
-createSearch({ geo, input: $('#q'), list: $('#qres'), onPick: r => { $('.top').classList.remove('zoekt'); sizes(); if (r.gem != null) { if (state.view === 'regio') return openGem(r.gem); const g = gemeenten[r.gem], c = geo.places.find(p => p.gem === g.id) || { x: (g.box[0] + g.box[2]) / 2, y: (g.box[1] + g.box[3]) / 2 }; return select(geo.nearestHex(c.x, c.y), c); } select(r.hex, { x: r.x, y: r.y, k: r.k }); } });
+createSearch({ geo, input: $('#q'), list: $('#qres'), onPick: r => { $('.top').classList.remove('zoekt'); sizes(); if (r.gem != null) { if (state.view === 'regio') return openGem(r.gem); const g = gemeenten[r.gem], c = geo.places.find(p => p.gem === g.id) || { x: (g.box[0] + g.box[2]) / 2, y: (g.box[1] + g.box[3]) / 2 }; return select(geo.nearestHex(c.x, c.y), c); } select(r.hex, { x: r.x, y: r.y, k: r.k, geb: r.geb, pc: r.pc }); } });
 const pad = zicht => small.matches ? innerWidth >= 700 ? { l: 432, t: 0, r: 0, b: 0 } : { l: 0, r: 0, t: 56, b: Math.min(zicht, $('#app').clientHeight * 0.62) } : { l: innerWidth > 1500 ? 60 : 40, r: 0, t: 0, b: 0 };
 const sheet = createSheet({ blad: $('#blad'), grip: $('#grip'), kop: $('#kop'), app: $('#app'), small, onChange: z => map.resize(pad(z)) });
 const sizes = () => requestAnimationFrame(() => { $('#leg').classList.toggle('klein', small.matches || $('#stage').clientWidth < 640); sheet.place(); map.resize(pad(sheet.zicht())); });
@@ -355,7 +362,7 @@ function apply(h, first) {
 }
 function toon() { if (state.sel) map.flyTo(state.sel.x, state.sel.y, cur.d.gran === 'hex' ? 5 : 2.6, 0); else if (state.view === 'regio' && state.gem != null) map.fit(gemeenten[state.gem].box, 0); }
 function start(data) {
-  const s = store.get(); state.patterns = !!s.patterns; if (Array.isArray(s.saved)) state.saved = s.saved.filter(h => Number.isInteger(h) && h >= 0 && h < hex.n).slice(0, 4);
+  const s = store.get(); state.patterns = !!s.patterns; if (Array.isArray(s.saved)) state.saved = s.saved.filter(c => goedePlek(c, geo)).slice(0, 4);
   $('#views').innerHTML = Object.entries(VIEWS).map(([k, v]) => `<button type="button" data-act="view" data-v="${k}" data-fk="view-${k}">${icon(k)}${v.label}</button>`).join('');
   apply(location.hash.slice(1) || (data && data.h) || '', true); map.setTheme(); cur.d = derive(); render({ view: 1, ask: 1, map: 1, panel: 1, rest: 1, marks: 1 });
   $('#leg').classList.toggle('klein', small.matches || $('#stage').clientWidth < 640);

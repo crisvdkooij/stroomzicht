@@ -1,10 +1,10 @@
-// geo.js — pakt de open geodata uit: gemeenten, water, buurcellen, plaatsen en het echte hoogspanningsnet.
+// geo.js — pakt de open data uit: gemeenten, water, buurcellen, plaatsen, het hoogspanningsnet en de gebieden van de netbeheerders.
 // Coördinaten zijn kaarteenheden in een Mercatorprojectie; KM kaarteenheden is een kilometer.
 export const KM = 3.665;
 
 const unrle = a => { const o = []; for (let i = 0; i < a.length; i += 2) for (let k = 0; k < a[i + 1]; k++) o.push(a[i]); return o; };
 
-export function buildGeo(LAND, NET) {
+export function buildGeo(LAND, NET, CONG) {
   const decode = (a, q) => {
     const o = new Float32Array(a.length); let x = 0, y = 0;
     for (let i = 0; i < a.length; i += 2) { x += a[i]; y += a[i + 1]; o[i] = x / q; o[i + 1] = y / q; }
@@ -45,7 +45,7 @@ export function buildGeo(LAND, NET) {
   /* zeshoekige buurcellen */
   const H = LAND.hex, R = H.R, HW = Math.sqrt(3) * R, VS = 1.5 * R, n = H.adr.length;
   const hex = { n, R, x: new Float32Array(n), y: new Float32Array(n), row: new Int16Array(n), col: new Int16Array(n),
-    adr: Float32Array.from(H.adr), opp: Float32Array.from(H.opp, c => +c / 9), gem: Int16Array.from(unrle(H.gem)), place: Int16Array.from(unrle(H.pl)), os: Int16Array.from(unrle(NET.hexos)) };
+    adr: Float32Array.from(H.adr), opp: Float32Array.from(H.opp, c => +c / 9), gem: Int16Array.from(unrle(H.gem)), place: Int16Array.from(unrle(H.pl)), gebied: Int16Array.from(unrle(CONG.hex)) };
   const grid = new Int32Array(H.nc * H.nr).fill(-1);
   for (let k = 0, i = 0; k < H.runs.length; k += 3) for (let c = 0; c < H.runs[k + 2]; c++, i++) {
     const r = H.runs[k], col = H.runs[k + 1] + c;
@@ -70,12 +70,38 @@ export function buildGeo(LAND, NET) {
 
   /* het net: koppelstations, onderstations en de lijnen ertussen */
   const line = a => decode(a, NET.q);
-  const koppel = NET.kop.map(([name, x, y, kvE, kvH, region], id) => ({ id, name, x, y, kvE, kvH, region, os: [] }));
+  const koppel = NET.kop.map(([name, x, y, kvE, kvH], id) => ({ id, name, x, y, kvE, kvH }));
   const os = NET.os.map(([name, x, y, kv, ks], id) => {
-    const h = nearestHex(x, y); koppel[ks].os.push(id);
-    return { id, name, x, y, kv, ks, place: places[hex.place[h]].name, gem: hex.gem[h], op: gemeenten[hex.gem[h]].op, hexes: [], adr: 0 };
+    const h = nearestHex(x, y); return { id, name, x, y, kv, ks, gem: hex.gem[h] };
   });
-  for (let i = 0; i < n; i++) { const s = os[hex.os[i]]; s.hexes.push(i); s.adr += hex.adr[i]; }
+
+  /* gebieden van de netbeheerders. Een gebied is een stuk net met één antwoord: hetzelfde voedingsgebied, dezelfde status en
+     hetzelfde TenneT-gebied. Kleine gebieden zonder eigen buurcel staan niet op de kaart, maar zijn wel te vinden op postcode. */
+  const vg = CONG.vg.map(([name, A, I], id) => ({ id, name, A, I, adr: 0, x: 0, y: 0, hexes: [] }));
+  const gebied = CONG.geb.map(([v, kA, kI, par, rnb, st], id) => ({ id, vg: v, kA, kI, tennet: par, rnb: CONG.rnb[rnb], station: CONG.st[st][0], os: CONG.st[st][1], name: vg[v].name, hexes: [], adr: 0 }));
+  for (let i = 0; i < n; i++) { const g = gebied[hex.gebied[i]], v = vg[g.vg]; g.hexes.push(i); v.hexes.push(i); g.adr += hex.adr[i]; v.adr += hex.adr[i]; }
+  for (const v of vg) { if (!v.hexes.length) continue; let x = 0, y = 0, w = 0; for (const i of v.hexes) { const a = hex.adr[i] + 1; x += hex.x[i] * a; y += hex.y[i] * a; w += a; } v.x = x / w; v.y = y / w; }
+  const tennet = CONG.par.map(([a, i, kA, kI], id) => ({ id, a, i, kA, kI, name: CONG.tn[a][0], nameI: CONG.tn[i][0], hexes: [] }));
+  for (let i = 0; i < n; i++) tennet[gebied[hex.gebied[i]].tennet].hexes.push(i);
+  for (const g of gemeenten) { const t = {}; for (const i of g.hexes) { const r = gebied[hex.gebied[i]].rnb; t[r] = (t[r] || 0) + hex.adr[i] + 0.01; } g.op = Object.keys(t).sort((a, b) => t[b] - t[a])[0]; }
+  const stationVan = (geb, h) => { if (geb.os >= 0) return os[geb.os]; let b = os[0], bd = Infinity; for (const s of os) { const d = (s.x - hex.x[h]) ** 2 + (s.y - hex.y[h]) ** 2; if (d < bd) { bd = d; b = s; } } return b; };
+
+  /* volledige postcode naar gebied: rijtjes met hetzelfde gebied, zie tools/geo/4-congestie.py */
+  let rij = null;
+  const uitpakken = () => {
+    const T = Array.from({ length: 94 }, (_, i) => String.fromCharCode(33 + i)).filter(c => !'"\\<&'.includes(c)), nr = new Map(T.map((c, i) => [c, i])), s = CONG.pc6, van = [], geb = []; let p = 0, k = 0;
+    const lees = m => { let v = 0; for (let i = 0; i < m; i++) v = v * 90 + nr.get(s[p++]); return v; };
+    while (p < s.length) { const d = lees(1); k += d === 89 ? lees(4) : d; van.push(k); geb.push(lees(2)); }
+    return { van, geb };
+  };
+  function pc6(code) {
+    const m = code.toUpperCase().match(/^(\d{4})\s?([A-Z])([A-Z])$/); if (!m || !pc4.has(+m[1])) return null; rij = rij || uitpakken();
+    const q = (+m[1] - 1000) * 676 + (m[2].charCodeAt(0) - 65) * 26 + m[3].charCodeAt(0) - 65; let lo = 0, hi = rij.van.length - 1; if (q < rij.van[0]) return null;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (rij.van[mid] <= q) lo = mid; else hi = mid - 1; }
+    // de plek op de kaart: de dichtstbijzijnde buurcel van dit gebied bij het hart van de postcode
+    const g = rij.geb[lo], h0 = pc4.get(+m[1]); let h = h0, bd = (6 * KM) ** 2; for (const i of gebied[g].hexes) { const d = (hex.x[i] - hex.x[h0]) ** 2 + (hex.y[i] - hex.y[h0]) ** 2; if (d < bd) { bd = d; h = i; } }
+    return { gebied: g, hex: h };
+  }
   const hsArcs = NET.hs.map(([kv, cable, a, b, pts]) => ({ kv, cable: !!cable, a, b, pts: line(pts) }));
   // van een onderstation over de lijnen omhoog naar zijn koppelstation
   const nk = koppel.length;
@@ -93,7 +119,7 @@ export function buildGeo(LAND, NET) {
 
   return {
     KM, project, gemeenten, borders, provs: LAND.provs, ops: LAND.ops, water: LAND.water.map(p => p.map(r => decode(r, LAND.q))), nb: LAND.nb.map(p => p.map(r => decode(r, LAND.q))),
-    hex, hexAt, nearestHex, sides, places, pc4, koppel, os, regions: NET.reg.map((name, id) => ({ id, name, ks: koppel.filter(k => k.region === id).map(k => k.id) })),
+    hex, hexAt, nearestHex, sides, places, pc4, pc6, koppel, os, vg, gebied, tennet, stationVan, congestie: CONG,
     schakel: NET.sch.map(([name, x, y, kv]) => ({ name, x, y, kv })),
     lines: { hs: hsArcs, ehs: NET.ehs.map(([kv, cable, , , pts]) => ({ kv, cable: !!cable, pts: line(pts) })), ms: NET.ms50.map(([cable, pts]) => ({ kv: 50, cable: !!cable, pts: line(pts) })) },
     route,

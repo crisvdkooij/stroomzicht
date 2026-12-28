@@ -1,8 +1,8 @@
 # Stroomzicht
 
-Stroomzicht laat zien waar ruimte is op het Nederlandse stroomnet, en wat u kunt doen als die er niet is. U kiest wat u wilt aansluiten, de kaart kleurt waar dat past, van 2026 tot en met 2035.
+Stroomzicht laat zien waar ruimte is op het Nederlandse stroomnet, en wat u kunt doen als die er niet is. U kiest wat u wilt aansluiten, de kaart kleurt waar dat past, van 2026 tot en met 2036.
 
-**Waar het net ligt, is echt. Hoe vol het is, is verzonnen.** Het is een prototype: gebruik het niet om te beslissen over een echte aansluiting.
+**De ruimte op het regionale net en het hoogspanningsnet komt uit de officiële cijfers van de netbeheerders. De cijfers over uw eigen straat zijn een voorbeeld.** Het is een prototype: vraag voor een echte aansluiting altijd een offerte aan.
 
 - Het prototype: https://crisvdkooij.github.io/stroomzicht/
 - De film over versie 1: https://crisvdkooij.github.io/stroomzicht/film.html
@@ -16,41 +16,43 @@ Stroomzicht laat zien waar ruimte is op het Nederlandse stroomnet, en wat u kunt
 | Thuis | Kan mijn warmtepomp, laadpaal of zonnedak erbij? | Binnen de huidige aansluiting, of zwaarder en nieuw met de wachtlijst van juli 2026 |
 | Bedrijf | Is er ruimte voor X MW? | Vermogen en gebruikstijd tellen echt mee |
 | Opwek & opslag | Waar kan ik invoeden of opslaan? | Zon, wind, en batterijen die vrij handelen of meebewegen met het net |
-| Regio & beleid | Waar knelt het, en tot wanneer? | Rapport per gemeente, met wachtrij, stations en plannen |
-| Netexpert | Hoe staat elk netvlak ervoor? | Elk netvlak apart, belasting per uur, sorteerbare lijst |
+| Regio & beleid | Waar knelt het, en tot wanneer? | Rapport per gemeente, met wachtrij, voedingsgebieden en geplande uitbreidingen |
+| Netexpert | Hoe staat elk netvlak ervoor? | Hoogspanning, regionaal net en laagspanning apart, hoe vol per uur, sorteerbare lijst |
 
-In elke weergave kunt u zoeken op postcode, plaats, gemeente of station, het jaar verschuiven, een scenario kiezen, tot vier plekken vergelijken en een link delen.
+In elke weergave kunt u zoeken op volledige postcode, plaats, gemeente of station, het jaar verschuiven, een scenario kiezen, tot vier plekken vergelijken en een link delen.
 
 ## Zo rekent de kaart
 
-Tussen een aansluiting en het landelijke net zitten zeven schakels: EHS-net, koppelstation, HS-net, onderstation, MS-net, wijkstation en LS-net. Het vermogen bepaalt waar u aansluit, en dus welke schakels meetellen.
+De status van de netbeheerder is leidend. Meldt die een tekort of een onderzoek met wachtrij, dan past een nieuwe aanvraag niet, tot het jaar waarin de netbeheerder weer ruimte verwacht. Is er geen tekort, dan telt het model uw vraag op bij de belasting en de aanvragen die al lopen.
 
-Voor elk uur van de dag telt het model uw vraag op bij de belasting die er al is. De zwakste schakel bepaalt het oordeel:
+Tot 20 MW tellen het regionale net en het hoogspanningsnet van TenneT mee, daarboven alleen TenneT. Thuis tellen de straat en het wijkstation, en bij een zwaardere of nieuwe aansluiting het regionale net en TenneT. De zwakste schakel bepaalt het oordeel:
 
 | Oordeel | Regel |
 |---|---|
-| Past | Alle uren onder 85% van de capaciteit |
-| Past, maar krap | Alle uren tot 100% |
-| Alleen buiten de piek | Hooguit 10 uur per dag te vol, en zonder u niet boven 115% |
+| Past | Geen tekort, en alle uren onder 85% van de capaciteit |
+| Past, maar krap | Beperkte ruimte, tot 100%, of alleen als een deel van de lopende aanvragen niet doorgaat |
+| Alleen buiten de piek | Een schatting: hooguit 10 uur per dag te vol, en zonder u niet boven 115% |
 | Past niet, wachtrij | Al het andere |
 
-## Wat echt is en wat niet
+## Wat officieel is en wat niet
 
-- **Echt:** 33 koppelstations, 280 onderstations en de lijnen ertussen; 342 gemeenten, 2.547 plaatsen, 4.075 postcodegebieden en 10 miljoen adressen; de landelijke wachtrij van medio 2026 (Netbeheer Nederland); de regels voor contracten en wachtlijsten.
-- **Benaderd:** welk onderstation een buurt voedt, de route naar het koppelstation, en de netbeheerder per gemeente.
-- **Verzonnen:** de belasting, capaciteit en groei van elk station en elke kabel, alle uitbreidingen, en hoe de wachtrij over het land verdeeld is. Een vast zaadje zorgt dat dit elke keer gelijk is.
+- **Officieel:** per voedingsgebied (606) en TenneT-gebied (23) de status, de wachtrij, het verwachte jaar met ruimte en, waar gegeven, capaciteit en belasting tot 2036; 577 geplande uitbreidingen; het gebied bij elke volledige postcode. Stand december 2026, uit de open exports van de capaciteitskaart. Ook echt: 33 koppelstations, 280 onderstations en de lijnen ertussen, 342 gemeenten, 2.547 plaatsen en 10 miljoen adressen.
+- **Geschat:** de verdeling van de piek over de dag, de groei waar geen prognose is, het gebied per buurcel (de meeste postcodes tellen) en de route naar het koppelstation.
+- **Voorbeeld:** de belasting van wijkstations en kabels in de straat. Daarover bestaan geen open cijfers. Ze zijn verzonnen, met een vast zaadje, en tellen alleen bij de vraag of iets thuis binnen de huidige aansluiting past, en op het netvlak Laagspanning. De kaart zet dat erbij.
+
+De cijfers zijn indicatief en verversen niet vanzelf. Zie [tools/geo](tools/geo/README.md) om ze bij te werken. Alleen een offerte van de netbeheerder geeft zekerheid.
 
 ## Opbouw
 
 ```
-src/data/          gemeenten, water, buurcellen en het net, uit open data
+src/data/          gemeenten, water, buurcellen, het net en de officiële congestiecijfers, uit open data
 src/model/geo.js   pakt de geodata uit, met zoeken op plek en routes over het net
-src/model/grid.js  belasting, uitbreidingen, scenario's en alle rekenregels
+src/model/grid.js  status, wachtrij, uitbreidingen, scenario's en alle rekenregels
 src/map.js         de kaart, in vier canvaslagen
 src/app.js         keuzes, kaart, tijdbalk en knoppen
 src/ui/            panelen, grafieken, zoeken, adres, en het blad op de telefoon
 tests/             tests van model, zoeken en adressen
-tools/             kliktest, schermafbeeldingen en de herkomst van de geodata
+tools/             kliktest, schermafbeeldingen en de herkomst van de data
 build.mjs          bundelt alles tot index.html en film.html
 ```
 
@@ -74,4 +76,6 @@ De workflow `.github/workflows/pages.yml` test elke push en zet `main` op GitHub
 
 De code valt onder de GPL-3.0, zie `LICENSE`. Gebundeld: d3 (ISC), Inter en Barlow Semi Condensed (OFL).
 
-Geodata: © OpenStreetMap-bijdragers (ODbL) en Overture Maps Foundation; adressen uit de BAG van het Kadaster. Voor `src/data/` gelden de voorwaarden van die bronnen.
+Geodata: © OpenStreetMap-bijdragers (ODbL) en Overture Maps Foundation; adressen uit de BAG van het Kadaster.
+
+Congestiecijfers (`src/data/congestie.json`, en dezelfde gegevens in `index.html`): gezamenlijke netbeheerders, 2026. De gezamenlijke regionale netbeheerders behouden hun intellectuele eigendomsrechten (zoals het databankenrecht). Hergebruik mag met deze bronvermelding; aan de gegevens kunnen geen rechten worden ontleend. Ze vallen dus niet onder de GPL. Voor `src/data/` gelden de voorwaarden van die bronnen.

@@ -1,5 +1,5 @@
 <title>Stroomzicht</title>
-<meta name="claude:search" content="Stroomzicht is an interactive map of the Dutch electricity grid, in Dutch. You choose what you want to connect, such as a heat pump, a business of 2 MW or a solar park, and the map colours every area by whether it fits, in each year from 2026 to 2035. Real substations and high-voltage lines, made-up loads and queues. A grid capacity and congestion map, like a netcongestie or capaciteitskaart viewer.">
+<meta name="claude:search" content="Stroomzicht is an interactive map of the Dutch electricity grid, in Dutch. You choose what you want to connect, such as a heat pump, a business of 2 MW or a solar park, and the map colours every area by whether it fits, in each year from 2026 to 2036. Official congestion status, queues and planned expansions from the Dutch grid operators (December 2026), real substations and high-voltage lines. Only the street-level figures for homes are examples. A grid capacity and congestion map, like a netcongestie or capaciteitskaart viewer.">
 <style>
 /*__CSS__*/
 </style>
@@ -40,7 +40,7 @@
 <header class="top">
   <div class="brand">
     <svg viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="7" fill="var(--ink)"/><path d="M6 9h18" stroke="var(--panel)" stroke-width="3.2"/><path d="M9 15.5h12" stroke="var(--panel)" stroke-width="2.2"/><path d="M12 21.5h6" stroke="var(--panel)" stroke-width="1.4"/><path d="M15 9v12.5" stroke="var(--panel)" stroke-width="1.2"/></svg>
-    <div><strong>Stroomzicht</strong><button type="button" class="proto" data-act="over">Echt net, verzonnen cijfers</button></div>
+    <div><strong>Stroomzicht</strong><button type="button" class="proto" id="proto" data-act="over">Over de cijfers</button></div>
   </div>
   <nav class="views" id="views" aria-label="Weergave"></nav>
   <div class="search" id="zoek" role="search">
@@ -72,7 +72,7 @@
       <button type="button" class="iconbtn" data-act="lagen" id="lagenbtn" aria-label="Kaartlagen" aria-expanded="false" aria-controls="lagen"><svg class="ic" aria-hidden="true"><use href="#i-lagen"/></svg></button>
       <div class="pop" id="lagen" hidden></div>
     </div>
-    <div class="credit" id="credit"><span class="schaal" id="schaal"><b></b><i></i></span><span class="bron">© OpenStreetMap, Overture Maps, BAG</span></div>
+    <div class="credit" id="credit"><span class="schaal" id="schaal"><b></b><i></i></span><span class="bron">Gezamenlijke netbeheerders 2026, © OpenStreetMap, Overture Maps, BAG</span></div>
   </section>
 
   <div class="blad" id="blad">
@@ -80,7 +80,7 @@
     <div class="kop" id="kop" aria-live="polite"></div>
     <section class="tijd" id="tijd" aria-label="Peiljaar">
       <div class="tk"><button type="button" class="play" data-act="play" id="play" aria-label="Speel de jaren af"><svg class="ic fill" aria-hidden="true"><use href="#i-play"/></svg></button><b id="jaar">2026</b><span id="jaarhint"></span></div>
-      <div class="jaren" id="jaren" role="slider" tabindex="0" aria-label="Peiljaar" aria-valuemin="2026" aria-valuemax="2035" aria-valuenow="2026"></div>
+      <div class="jaren" id="jaren" role="slider" tabindex="0" aria-label="Peiljaar" aria-valuemin="2026" aria-valuemax="2036" aria-valuenow="2026"></div>
       <div class="uren" id="urenblok" hidden>
         <div class="tk"><button type="button" class="play" data-act="hplay" id="hplay" aria-label="Speel de dag af"><svg class="ic fill" aria-hidden="true"><use href="#i-play"/></svg></button><b id="uur">Piek</b><span id="uurhint"></span></div>
         <div class="urenbalk" id="uren" role="slider" tabindex="0" aria-label="Uur van de dag" aria-valuemin="-1" aria-valuemax="23" aria-valuenow="-1"></div>

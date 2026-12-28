@@ -15,6 +15,8 @@ export function buildIndex(geo) {
 }
 export function zoek(index, geo, q, max = 8) {
   const pc = q.trim().match(/^(\d{4})\s?[a-z]{0,2}$/i);
+  const vol = q.trim().match(/^\d{4}\s?[a-z]{2}$/i) && geo.pc6(q.trim());
+  if (vol) { const c = q.trim().toUpperCase().replace(/\s/g, ''), naam = `${c.slice(0, 4)} ${c.slice(4)}`, g = geo.gebied[vol.gebied]; return [{ soort: 'postcode', naam, pc: `${naam}, ${geo.places[geo.hex.place[vol.hex]].name}`, sub: `Voedingsgebied ${g.name}, ${g.rnb}`, hex: vol.hex, geb: vol.gebied, k: 6.5 }]; }
   if (pc) { const h = geo.pc4.get(+pc[1]); return h == null ? [] : [{ soort: 'postcode', naam: pc[1], sub: `${geo.places[geo.hex.place[h]].name}, gemeente ${geo.gemeenten[geo.hex.gem[h]].name}`, hex: h, k: 6.5 }]; }
   if (/^\d{1,3}$/.test(q.trim())) return [];
   const z = plat(q); if (z.length < 2) return [];
@@ -26,7 +28,7 @@ export function zoek(index, geo, q, max = 8) {
 export function createSearch({ geo, input, list, onPick }) {
   let index = null, res = [], cur = -1;
   const sluit = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); cur = -1; };
-  const kies = i => { const r = res[i]; if (!r) return; input.value = r.naam; sluit(); input.blur(); onPick(r.gem != null ? { gem: r.gem } : { hex: r.hex ?? geo.nearestHex(r.x, r.y), x: r.x, y: r.y, k: r.k }); };
+  const kies = i => { const r = res[i]; if (!r) return; input.value = r.naam; sluit(); input.blur(); onPick(r.gem != null ? { gem: r.gem } : { hex: r.hex ?? geo.nearestHex(r.x, r.y), x: r.x, y: r.y, k: r.k, geb: r.geb, pc: r.pc }); };
   const mark = i => { cur = i; [...list.children].forEach((c, j) => { c.setAttribute('aria-selected', j === i); if (j === i) c.scrollIntoView({ block: 'nearest' }); }); if (i >= 0) input.setAttribute('aria-activedescendant', 'qr' + i); };
   function toon() {
     index = index || buildIndex(geo); const q = input.value; if (!q.trim()) return sluit(); res = zoek(index, geo, q);

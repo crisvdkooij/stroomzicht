@@ -3,7 +3,7 @@
     python tools/geo/3-net.py werkmap        (na 2-land.py)
 
 Stations worden knopen, lijnen en kabels worden bogen. Elk onderstation krijgt een route over echte
-lijnen naar het dichtstbijzijnde koppelstation, en elke buurcel een onderstation.
+lijnen naar het dichtstbijzijnde koppelstation.
 """
 import collections, heapq, json, math, os, re, sys, time
 import numpy as np, pyarrow.parquet as pq, shapely
@@ -13,7 +13,6 @@ from gemeen import *
 
 work = sys.argv[1]; root = os.path.join(os.path.dirname(__file__), '..', '..')
 t0 = time.time(); log = lambda *a: print(f'{time.time() - t0:5.1f}s', *a)
-land = json.load(open(f'{root}/src/data/land.json'))
 NL = shapely.union_all([proj(shapely.from_wkb(r['geometry'])).simplify(0.2) for r in pq.read_table(f'{work}/grenzen.parquet').to_pylist() if r['subtype'] == 'region'])
 near = NL.buffer(6, quad_segs=2); shapely.prepare(near); shapely.prepare(NL)
 
@@ -183,27 +182,7 @@ for i, h in enumerate(hs):                   # onderstation op hetzelfde terrein
         src[nk + i] = k; D[nk + i] = h[2].distance(koppel[k][0][2])
         if D[nk + i] > 3 * KM: log('geen lijn gevonden voor', h[0], 'naar', koppel[k][0][0], round(D[nk + i] / KM, 1), 'km')
 
-# ---------- onderstation per buurcel ----------
-def unrle(a): return [v for v, n in zip(a[::2], a[1::2]) for _ in range(n)]
-h = land['hex']; HW = math.sqrt(3) * h['R']; VS = 1.5 * h['R']; hx, hy = [], []
-for r, c, n in zip(*[iter(h['runs'])] * 3):
-    for k in range(n): hx.append((c + k + 0.5 * (r & 1)) * HW); hy.append(r * VS)
-hx, hy = np.array(hx), np.array(hy); gem = np.array(unrle(h['gem'])); gop = np.array([g[2] for g in land['gem']])
-pos = np.array([x[2].centroid.coords[0] for x in hs])
-cel = np.argmin((hx[:, None] - pos[:, 0])**2 + (hy[:, None] - pos[:, 1])**2, axis=0); sop = gop[gem[cel]]
-hop = gop[gem]; hop = np.where(hop > 2, 1 - (hop == 3) + (hop == 3) * 1, hop)     # kleine netbeheerders hangen onder een buur
-hop = np.where(gop[gem] == 3, 2, hop); so = np.where(sop == 3, 2, np.where(sop > 3, 1, sop))
-dist = np.hypot(hx[:, None] - pos[:, 0], hy[:, None] - pos[:, 1]) * np.where(hop[:, None] != so[None, :], 1.8, 1)
-hos = np.argmin(dist, axis=1); adr = np.array(h['adr']); per = np.bincount(hos, weights=adr, minlength=len(hs))
-log('adressen per onderstation: mediaan', int(np.median(per)), 'grootste', [(hs[i][0], int(per[i])) for i in np.argsort(-per)[:5]], 'leeg', [hs[i][0] for i in np.flatnonzero(np.bincount(hos, minlength=len(hs)) == 0)])
-
 # ---------- wegschrijven ----------
-REGIO = {'Groningen–Drenthe': ['Eemshaven', 'Weiwerd', 'Meeden', 'Vierverlaten', 'Zeijerveen'], 'Friesland': ['Bergum', 'Louwsmeer', 'Oudehaske'],
-         'Overijssel–Noordoostpolder': ['Ens', 'Zwolle', 'Hengelo'], 'Flevopolder–Gelderland–Utrecht': ['Lelystad', 'Dodewaard', 'Doetinchem', 'Breukelen'],
-         'Noord-Holland': ['Diemen', 'Oostzaan', 'Beverwijk', 'Vijfhuizen'],
-         'Zuid-Holland': ['Bleiswijk', 'Wateringen', 'Westerlee', 'Maasvlakte', 'Simonshaven', 'Crayestein', 'Krimpen aan den IJssel'],
-         'Zeeland–West-Brabant': ['Borssele', 'Rilland', 'Geertruidenberg'], 'Midden- en Oost-Brabant': ['Tilburg', 'Eindhoven', 'Boxmeer'], 'Limburg': ['Maasbracht']}
-regs = list(REGIO); reg = {n: i for i, r in enumerate(REGIO.values()) for n in r}
 P = lambda c: [round(c[0], 1), round(c[1], 1)]
 line = lambda pts, tol: delta(raster(shapely.LineString(pts).simplify(tol).coords)) if len(pts) > 1 else []
 num = {n: n for n in range(H.ns)}
@@ -220,13 +199,13 @@ grens = []
 for a in ea:
     for n in a[:2]:
         if n >= E.ns and not shapely.contains_xy(NL, *E.xy[n]): grens.append(P(E.xy[n]))
-out = {'q': Q, 'reg': regs,
-       'kop': [[k[0][0], *P(k[0][2].centroid.coords[0]), k[0][1][0], k[1][0], reg[k[0][0]]] for k in koppel],
+out = {'q': Q,
+       'kop': [[k[0][0], *P(k[0][2].centroid.coords[0]), k[0][1][0], k[1][0]] for k in koppel],
        'sch': [[k[0][0], *P(k[0][2].centroid.coords[0]), k[0][1][0]] for k in schakel],
        'os': [[x[0], *P(x[2].centroid.coords[0]), x[1][0], int(src[nk + i])] for i, x in enumerate(hs)],
        'hs': [[a[2][0] or 150, int(a[2][1]), num[a[0]], num[a[1]], line(a[4], 0.25)] for a in ha], 'up': ups,
        'ehs': [[a[2][0] or 380, int(a[2][1]), a[0] if a[0] < E.ns else -1, a[1] if a[1] < E.ns else -1, line(a[4], 0.25)] for a in ea],
-       'ms50': l50, 'grens': grens, 'hexos': [v for p in [(int(a), len(list(b))) for a, b in __import__('itertools').groupby(hos.tolist())] for v in p]}
+       'ms50': l50, 'grens': grens}
 s = json.dumps(out, ensure_ascii=False, separators=(',', ':')); open(f'{root}/src/data/net.json', 'w').write(s)
 log({k: len(json.dumps(v, separators=(',', ':'))) // 1024 for k, v in out.items()}, 'kB;', len(s) // 1024, 'kB totaal;', len(koppel), 'koppel', len(hs), 'onderstations')
 print(sorted(out['grens']))
