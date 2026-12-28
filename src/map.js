@@ -63,6 +63,7 @@ export function createMap(stage, geo, grid, hooks) {
     return p;
   }
   const gemOutline = g => { const p = new Path2D(); for (const poly of g.polys) for (const r of poly) addRing(p, r); return p; };
+  const WIJD = [['Noordzee', 3.75, 52.75], ['Waddenzee', 5.42, 53.27], ['IJsselmeer', 5.32, 52.83], ['België', 4.75, 51.08], ['Duitsland', 7.02, 51.75]].map(([n, lon, lat]) => [n, ...geo.project(lon, lat)]);
   const DENS = 3, dens = Uint8Array.from(hex.adr, a => a < 60 ? 0 : a < 500 ? 1 : 2), DALPHA = [0.42, 0.72, 1];
 
   /* ---------- toestand ---------- */
@@ -175,6 +176,7 @@ export function createMap(stage, geo, grid, hooks) {
         if (label(p.name, sx(p.x), sy(p.y) + 4, (big ? 14 : 12.5) + (K > 3 ? 1 : 0), big ? 700 : 600, 'center', theme.ink, false)) gezet.add(p.name);
       }
     }
+    if (v.layers.labels && K < 2.2) for (const [naam, x, y] of WIJD) { c.save(); c.globalAlpha = 1; if (vis(x, y, 60)) label(naam, sx(x), sy(y), 13, 600, 'center', theme.waterInk, false); c.restore(); }
     if (St.ks && (K >= 1.3 || N.ehs === 2 && K >= 0.95)) for (const s of koppel) if (vis(s.x, s.y, 30)) label(s.name, sx(s.x) + 11, sy(s.y) - 7, 11.5, 600, 'left', theme.ink2, false);
     if (St.os && K >= 2.6) for (const s of os) if (!gezet.has(s.name) && vis(s.x, s.y, 30)) label(s.name, sx(s.x) + 8, sy(s.y) + 16, 11, 500, 'left', theme.ink2, false);
   }

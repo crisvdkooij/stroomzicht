@@ -17,12 +17,14 @@ export function createPanels({ geo, grid, state, cur }) {
 
   /* ---------- alles over één plek, ook voor vergelijken en de samenvatting ---------- */
   function analyse(sel, d) {
-    const ix = grid.chain('hex', sel.hex), s = os[hex.os[sel.hex]], k = koppel[s.ks], ev = grid.evaluate(ix, d.els, d.req, d.yi), fy = grid.firstYear(ix, d.els, d.req);
+    const ix = grid.chain('hex', sel.hex), s = os[hex.os[sel.hex]], k = koppel[s.ks], ev = grid.evaluate(ix, d.els, d.req, d.yi), fy = grid.firstYear(ix, d.els, d.req, d.yi);
+    // past het in het peiljaar, dan is ook van belang hoe lang al, en of de ruimte later weer opraakt
+    const past = YEARS.map((_, y) => grid.evaluate(ix, d.els, d.req, y).s <= 1); let van = d.yi, tot = d.yi; if (past[d.yi]) { while (van > 0 && past[van - 1]) van--; while (tot < past.length - 1 && past[tot + 1]) tot++; }
     const b = grid.info(ev.b, ix[ev.b]), H = grid.hours(ev.b, ix[ev.b], ev.dir, d.yi, d.req.mw && !d.klein ? d.req : null);
     const max = d.req.mw && !d.klein ? grid.maxFor('hex', sel.hex, d.req, d.yi, d.cat) : null;
     const over = d.req.mw ? grid.overflow(ix, d.els, d.req, d.yi) : null, q = grid.queue(ev.b, ix[ev.b], [ev.dir], d.yi);
     return { ix, st: s, ks: k, ev, fy, b, H, max, over, q, n: grid.aantal(q, [ev.dir]), naam: plaatsnaam(sel.hex), gem: gemeenten[hex.gem[sel.hex]], labels: statusLabels(d),
-      fyTxt: fy < 0 ? 'na 2035' : fy === 0 && d.yi === 0 ? 'nu' : String(YEARS[fy]) };
+      van, tot, op: past[d.yi] && tot < past.length - 1, fyTxt: fy < 0 ? 'na 2035' : fy > d.yi ? String(YEARS[fy]) : van === 0 ? (d.yi ? 'nu al' : 'nu') : String(YEARS[van]) };
   }
 
   function verdict(d, a) {
@@ -53,9 +55,10 @@ export function createPanels({ geo, grid, state, cur }) {
       f.push([ev.s < 2 ? 'Krapste schakel' : 'Knelpunt', CHAIN[ev.b].short, pct(ev.r) + ' op de piek']);
       return facts(f);
     }
-    if (max != null) f.push([`Past ${d.yi ? 'dan' : 'nu'} hooguit`, max > 0 ? fmtMW(max) : 'Niets', max >= d.mw * 0.999 ? 'zonder wachtrij' : max > 0 ? `u vraagt ${fmtMW(d.mw)}` : 'aan nieuw vermogen']);
+    if (max != null) f.push([`Past ${d.yi ? 'dan' : 'nu'} hooguit`, max > 0 ? fmtMW(max) : 'Niets', max >= d.mw * 0.999 ? 'zonder wachtrij' : max > 0 ? `u vraagt ${fmtMW(d.mw)}` : 'op de gekozen uren']);
     f.push([ev.s >= 2 ? 'Knelpunt' : 'Krapste schakel', CHAIN[ev.b].short, `${pct(ev.r)}${d.req.mw ? ' met u erbij' : ' op de piek'}`]);
-    f.push(['Ruimte vanaf', cap1(a.fyTxt), a.fy < 0 ? 'geen plan dat genoeg geeft' : a.fy === 0 ? 'geen uitbreiding nodig' : a.fy <= d.yi ? 'dus in dit peiljaar al' : 'na een uitbreiding']);
+    if (a.op) f.push(['Ruimte tot', String(YEARS[a.tot + 1]), 'daarna vol voor nieuwe aanvragen']);
+    else f.push(['Ruimte vanaf', cap1(a.fyTxt), a.fy < 0 ? 'geen plan dat genoeg geeft' : a.fy > d.yi ? 'na een uitbreiding' : a.van === 0 ? 'geen uitbreiding nodig' : 'dankzij een uitbreiding']);
     if (max == null) f.push(['Wachtrij', a.q > 0 && ev.b <= 4 ? fmtMW(a.q) : 'geen', a.q > 0 && ev.b <= 4 ? nf(a.n) + ' aanvragen' : 'bij deze schakel']);
     return facts(f);
   }
@@ -120,8 +123,8 @@ export function createPanels({ geo, grid, state, cur }) {
       return o;
     }
     if (v === 'regio' || v === 'expert' || !d.keten) return o;
-    if (s === 0) o.push(['Vraag een offerte aan', `Ruimte ligt pas vast bij een getekende offerte van ${esc(d.cat.at <= 2 ? 'TenneT' : a.gem.op)}.`]);
-    if (s === 1) o.push(['Wacht niet te lang', 'De laatste ruimte gaat op volgorde van aanvraag.']);
+    if (s === 0) o.push(['Vraag een offerte aan', `${a.op ? `Vanaf ${YEARS[a.tot + 1]} is hier geen ruimte meer voor nieuwe aanvragen. ` : ''}Ruimte ligt pas vast bij een getekende offerte van ${esc(d.cat.at <= 2 ? 'TenneT' : a.gem.op)}.`]);
+    if (s === 1) o.push(['Wacht niet te lang', a.op ? `Vanaf ${YEARS[a.tot + 1]} is hier geen ruimte meer voor nieuwe aanvragen. Wie eerst aanvraagt, gaat voor.` : 'De laatste ruimte gaat op volgorde van aanvraag.']);
     if (s >= 2) {
       const k = over && runs(over.over.map(x => x > 0));
       if (dso && s === 2) o.push(['Vraag blokstroom aan', `Transport in vaste tijdsblokken, tegen een lager tarief.${k && !k.all ? ` Hier werkt dat buiten ${uur(k.start)}–${uur(k.end)}.` : ''} ${link(BRON.rvo, 'Over flexibele contracten')}`]);
@@ -149,7 +152,7 @@ export function createPanels({ geo, grid, state, cur }) {
 
   function summary(d, a) {
     const [h, p] = verdict(d, a), naam = `${a.naam} (${a.gem.name})`;
-    return [`Stroomzicht, ${naam}, peiljaar ${state.year}`, `Vraag: ${vraag(d)}`, `${h}. ${p}`, a.max != null ? `Past hooguit: ${a.max > 0 ? fmtMW(a.max) : 'niets'}` : '', `Knelpunt of krapste schakel: ${a.b.name}, ${pct(a.ev.r)}`, `Ruimte vanaf: ${a.fyTxt}`, `Onderstation ${a.st.name}, koppelstation ${a.ks.name}, netbeheerder ${a.gem.op}`, 'Let op: belasting, wachtrij en uitbreidingen zijn verzonnen.'].filter(Boolean).join('\n').replace(/\u00a0/g, ' ');
+    return [`Stroomzicht, ${naam}, peiljaar ${state.year}`, `Vraag: ${vraag(d)}`, `${h}. ${p}`, a.max != null ? `Past hooguit: ${a.max > 0 ? fmtMW(a.max) : 'niets'}` : '', `Knelpunt of krapste schakel: ${a.b.name}, ${pct(a.ev.r)}`, `Ruimte vanaf: ${a.fyTxt}${a.op ? `, tot ${YEARS[a.tot + 1]}` : ''}`, `Onderstation ${a.st.name}, koppelstation ${a.ks.name}, netbeheerder ${a.gem.op}`, 'Let op: belasting, wachtrij en uitbreidingen zijn verzonnen.'].filter(Boolean).join('\n').replace(/\u00a0/g, ' ');
   }
   function vraag(d) {
     if (!d.keten) return `${RUNGS.find(r => r.k === state.level).name}-net, ${DIRW[d.dir]}`;
@@ -215,7 +218,7 @@ export function createPanels({ geo, grid, state, cur }) {
     if (!d.klein && d.els.length > 1 && v !== 'expert') {
       const c = {}, map = grid.unitOfHex[d.gran], u = cur.statusUnits(); let n = 0; for (let i = 0; i < hex.n; i++) { n += hex.opp[i]; if (u.status[map(i)] >= 2) { const g = CHAIN[u.bott[map(i)]].group; c[g] = (c[g] || 0) + hex.opp[i]; } }
       const G = RUNGS.filter(r => d.els.some(k => CHAIN[k].group === r.k)), mx = Math.max(...G.map(r => (c[r.k] || 0) / n));
-      h += blk('Waar zit het knelpunt?', G.map(r => hbar(`<b>${r.name}</b> ${r.kv}`, (c[r.k] || 0) / n, mx, pct((c[r.k] || 0) / n))).join(''), 'Aandeel van het land waar dit netvlak de zwakste schakel is.');
+      h += blk('Waar zit het knelpunt?', G.map(r => hbar(`<b>${r.name}</b> ${r.kv}`, (c[r.k] || 0) / n, mx, pct((c[r.k] || 0) / n))).join(''), 'Aandeel van het land waar dit netvlak het knelpunt is.');
       const up = grid.projects.filter(p => p.big >= 2 && d.els.includes(p.k) && p.year > state.year).sort((a, b) => a.year - b.year).slice(0, 6);
       if (up.length) h += blk('Eerstvolgende grote uitbreidingen', `<div class="scrollx"><table class="tbl"><tbody>${up.map((p, i) => { const e = grid.info(p.k, p.i); return `<tr data-act="goto" data-x="${p.x.toFixed(1)}" data-y="${p.y.toFixed(1)}" tabindex="0" data-fk="up-${i}"><td class="yr">${p.year}</td><td>${esc(e.proj.type)}<small>${esc(e.name)}</small></td><td class="r">+${fmtCap(e.proj.add)}</td></tr>`; }).join('')}</tbody></table></div>`);
     }
@@ -252,7 +255,7 @@ export function createPanels({ geo, grid, state, cur }) {
       ${row('Oordeel', p => stChip(p.ev.s, labels[p.ev.s]) + (l.length > 1 && p.ev.s * 10 + (p.fy < 0 ? 9 : p.fy) === best ? `<em>${p.ev.s <= 1 ? 'beste keus' : 'hier het eerst ruimte'}</em>` : ''))}
       ${d.req.mw && !d.klein ? row('Past hooguit', p => `<b>${p.max > 0 ? fmtMW(p.max) : 'Niets'}</b>`) : ''}
       ${row('Krapste schakel', p => `${esc(p.b.name)}<small>${pct(p.ev.r)}</small>`)}
-      ${row('Ruimte vanaf', p => cap1(p.fyTxt))}
+      ${row('Ruimte vanaf', p => cap1(p.fyTxt) + (p.op ? `<small>tot ${YEARS[p.tot + 1]}</small>` : ''))}
       ${d.req.mw && !d.klein ? row('Uren per dag tekort', p => p.over ? String(p.over.over.filter(v => v > 0).length) : '0') : ''}
       ${row('Wachtrij', p => p.q > 0 && p.ev.b <= 4 ? `${fmtMW(p.q)}<small>${nf(p.n)} aanvragen</small>` : 'geen')}
       ${row('Afstand onderstation', (p, r) => `${nf(Math.hypot(hex.x[r.h] - p.st.x, hex.y[r.h] - p.st.y) / geo.KM, 1)} km<small>${esc(p.st.name)}</small>`)}

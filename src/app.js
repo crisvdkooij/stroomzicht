@@ -57,8 +57,8 @@ function binning(d) {
     items = ['Geen knelpunt', ...RUNGS.map(r => `${r.name}, ${r.kv}`)].map((label, i) => ({ label, v: col[i] })).filter((_, i) => !i || d.els.some(k => G[CHAIN[k].group] === i)); title = 'Knelpunt zit in';
     const idx = items.map(it => col.indexOf(it.v)); for (let i = 0; i < n; i++) bin[i] = idx.indexOf(bin[i]);
   } else if (d.metric === 'jaar') {
-    for (let i = 0; i < n; i++) { const y = u.val[i]; bin[i] = y < 0 ? 5 : y === 0 ? 0 : Math.min(4, Math.ceil(y / 2)); }
-    items = ['Nu al ruimte', '2027–2028', '2029–2030', '2031–2032', '2033–2035', 'Na 2035'].map((label, i) => ({ label, v: '--q' + i })); title = 'Ruimte vanaf';
+    for (let i = 0; i < n; i++) { const y = u.val[i]; bin[i] = y < 0 ? 5 : y === d.yi ? 0 : Math.min(4, Math.ceil(y / 2)); }
+    items = [d.yi ? `Ruimte in ${state.year}` : 'Nu al ruimte', '2027–2028', '2029–2030', '2031–2032', '2033–2035', 'Na 2035'].map((label, i) => ({ label, v: '--q' + i })); title = 'Ruimte vanaf';
   } else if (d.metric === 'wachtrij') { const t = QSTEP[d.gran]; step(t, true); items = ['Geen wachtrij', ...ranges(t)].map((label, i) => ({ label, v: '--q' + i })); }
   else if (d.metric === 'max') { const t = MSTEP[d.gran]; step(t, true); items = [d.cat.min && d.gran !== 'hex' ? `minder dan ${fmtMW(CATS.find(c => c.gran === d.gran).min)}` : 'Niets', ...ranges(t)].map((label, i) => ({ label: d.gran === 'region' && i === t.length + 1 ? `meer dan ${fmtMW(t[t.length - 1])}` : label, v: '--q' + (t.length === 2 ? [0, 1, 3, 5][i] : t.length === 3 ? [0, 1, 2, 4, 5][i] : i) })); title = 'Past hooguit'; }
   else { step([0.5, 0.7, 0.85, 1.0001]); items = ['tot 50%', '50 – 70%', '70 – 85%', '85 – 100%', 'boven 100%'].map((label, i) => ({ label, v: '--q' + (i + 1) })); title = d.hour == null ? 'Belasting op de piek' : `Belasting om ${uur(d.hour)}`; }
@@ -115,7 +115,7 @@ function hover(p, x, y) {
   const naam = d.gran === 'hex' ? panels.plaatsnaam(p.hex) : d.gran === 'os' ? `Onderstation ${os[u].name}` : d.gran === 'ks' ? `Rond koppelstation ${koppel[u].name}` : `EHS-regio ${geo.regions[u].name}`;
   let extra = '';
   if (d.metric === 'belasting') extra = `${pct(b.u.val[u])} belast`; else if (d.metric === 'max') extra = b.u.val[u] > 0 ? `Past hooguit ${fmtMW(b.u.val[u])}` : `Past: ${b.items[0].label.toLowerCase()}`; else if (d.metric === 'wachtrij') extra = b.u.val[u] > 0 ? `Wachtrij ${fmtMW(b.u.val[u])}` : 'Geen wachtrij';
-  else if (d.metric === 'jaar') extra = b.u.val[u] < 0 ? 'Ruimte na 2035' : b.u.val[u] === 0 ? 'Nu al ruimte' : `Ruimte vanaf ${YEARS[b.u.val[u]]}`; else extra = `${s >= 2 ? 'Knelpunt' : 'Krapste schakel'}: ${CHAIN[st.bott[u]].short}, ${pct(st.val[u])}`;
+  else if (d.metric === 'jaar') extra = b.u.val[u] < 0 ? 'Ruimte na 2035' : b.u.val[u] === d.yi ? b.items[0].label : `Ruimte vanaf ${YEARS[b.u.val[u]]}`; else extra = `${s >= 2 ? 'Knelpunt' : 'Krapste schakel'}: ${CHAIN[st.bott[u]].short}, ${pct(st.val[u])}`;
   const kop = d.view === 'regio' ? gemeenten[hex.gem[p.hex]].name : naam;
   showTip(`<b>${esc(kop)}</b>${d.metric === 'status' || d.metric === 'knelpunt' ? `<span class="st s${s}"><i class="ico">${icon('s' + s, '')}</i>${esc(statusLabels(d)[s])}</span><br>` : `<span>${esc(b.title === 'Knelpunt zit in' ? it.label : '')}</span>`}${extra}`, x, y);
 }
@@ -197,7 +197,7 @@ function renderLegend() {
   const d = cur.d, b = cur.bins, L = state.layers, M = VIEW_METRICS[d.view].filter(m => (m !== 'knelpunt' || d.els.length > 1) && (m !== 'max' || d.keten)), open = $('#leg').classList.contains('open');
   const sw = (it, i) => `<span class="sw ${it.icon || ''} ${state.patterns && b.pats && b.pats[i] || ''}" style="background-color:var(${it.v})">${it.icon ? icon(it.icon, '') : ''}</span>`;
   const keys = [];
-  if (L.queue) keys.push('bol: wachtrij'); if (L.projects) keys.push('ruit: uitbreiding'); if (L.stations) keys.push('vierkant: koppelstation', 'rondje: onderstation');
+  if (L.queue) keys.push('bol: wachtrij'); if (L.projects) keys.push('ruit: uitbreiding'); if (L.operators) keys.push('streeplijn: grens netbeheerder'); if (L.stations) keys.push('vierkant: koppelstation', 'rondje: onderstation'); if (state.sel) keys.push('blauwe lijn: route naar het landelijke net');
   $('#leg').innerHTML = `<button type="button" class="toe" data-act="leg" data-fk="leg" aria-expanded="${open}"><span><b>${esc(titel(d))}</b><small>${d.metric === 'status' ? legSub(d) : esc(b.title) + ', ' + state.year}</small><span class="mk">${b.items.map((it, i) => sw(it, i) + (it.icon ? `<em>${pct(it.share)}</em>` : '')).join('')}</span></span>${icon('down')}</button>
     <h2>${esc(titel(d))}</h2><p class="sub">${legSub(d)}</p><div class="in">
     ${M.length > 1 ? `<label class="kleur">Kleur <select id="metric" aria-label="Wat de kaart kleurt">${M.map(m => `<option value="${m}"${m === d.metric ? ' selected' : ''}>${METRICS[m]}</option>`).join('')}</select></label>` : ''}
@@ -225,7 +225,7 @@ function renderTijd(alles) {
 }
 function renderKop() {
   const d = cur.d, el = $('#kop');
-  if (state.sel) { const a = panels.analyse(state.sel, d), l = a.labels[a.ev.s]; el.innerHTML = `<div class="kt s${a.ev.s}"><i class="ico">${icon('s' + a.ev.s, '')}</i><span><b>${esc(a.naam)}</b><small>${esc(l)}${a.fy > d.yi || a.fy < 0 ? `, ruimte ${a.fy < 0 ? 'na 2035' : 'vanaf ' + a.fyTxt}` : ''}</small></span></div>`; return; }
+  if (state.sel) { const a = panels.analyse(state.sel, d), l = a.labels[a.ev.s]; el.innerHTML = `<div class="kt s${a.ev.s}"><i class="ico">${icon('s' + a.ev.s, '')}</i><span><b>${esc(a.naam)}</b><small>${esc(l)}${a.fy !== d.yi ? `, ruimte ${a.fy < 0 ? 'na 2035' : 'vanaf ' + a.fyTxt}` : a.op ? ` tot ${YEARS[a.tot + 1]}` : ''}</small></span></div>`; return; }
   const sh = grid.distribution(cur.statusUnits(), d.weight, state.view === 'regio' && state.gem != null ? gemeenten[state.gem].hexes : null);
   el.innerHTML = `<b>${state.view === 'regio' && state.gem != null ? esc(gemeenten[state.gem].name) + ': ruimte' : 'Ruimte'} op ${pct(sh[0] + sh[1])} van ${d.weight === 'adr' ? 'de adressen' : 'het land'}</b><small>${state.view !== 'regio' ? 'Tik op de kaart of zoek een plek' : state.gem != null ? `${cap1(AUD[state.aud].een)}, ${state.year}` : 'Tik op een gemeente voor de cijfers'}</small>`;
 }
@@ -245,6 +245,7 @@ function flush() {
   else if (w.kleur) { cur.d = derive(); cur.bins = binning(cur.d); }
   if (w.view) { $$('#views button').forEach(b => { const aan = b.dataset.v === state.view; b.setAttribute('aria-pressed', aan); if (aan && small.matches) b.scrollIntoView({ inline: 'center', block: 'nearest' }); }); renderLagen(); }
   if (w.ask) renderAsk(); else if (w.map) askLive();
+  if (w.marks && !w.map && !w.ask && !w.lagen) renderLegend();
   if (w.map || w.ask || w.kleur || w.lagen) { drawMap(); renderLegend(); renderTijd(false); }
   if (w.marks) { drawMarks(); $('#cmpn').hidden = !state.saved.length; $('#cmpn').textContent = state.saved.length; }
   const zwaar = () => { renderTijd(w.jaren); renderLadder(); renderWat(); renderPanel(); renderKop(); refocus(); };
@@ -342,7 +343,7 @@ balk($('#uren'), 'h', h => { if (h === state.hour) return; stop(); state.hour = 
 createSearch({ geo, input: $('#q'), list: $('#qres'), onPick: r => { $('.top').classList.remove('zoekt'); sizes(); if (r.gem != null) { if (state.view === 'regio') return openGem(r.gem); const g = gemeenten[r.gem], c = geo.places.find(p => p.gem === g.id) || { x: (g.box[0] + g.box[2]) / 2, y: (g.box[1] + g.box[3]) / 2 }; return select(geo.nearestHex(c.x, c.y), c); } select(r.hex, { x: r.x, y: r.y, k: r.k }); } });
 const pad = zicht => small.matches ? innerWidth >= 700 ? { l: 432, t: 0, r: 0, b: 0 } : { l: 0, r: 0, t: 56, b: Math.min(zicht, $('#app').clientHeight * 0.62) } : { l: innerWidth > 1500 ? 60 : 40, r: 0, t: 0, b: 0 };
 const sheet = createSheet({ blad: $('#blad'), grip: $('#grip'), kop: $('#kop'), app: $('#app'), small, onChange: z => map.resize(pad(z)) });
-const sizes = () => requestAnimationFrame(() => { sheet.place(); map.resize(pad(sheet.zicht())); });
+const sizes = () => requestAnimationFrame(() => { $('#leg').classList.toggle('klein', small.matches || $('#stage').clientWidth < 640); sheet.place(); map.resize(pad(sheet.zicht())); });
 new ResizeObserver(sizes).observe($('#stage')); small.addEventListener('change', sizes);
 const theme = () => { map.setTheme(); if (cur.d) { drawMap(); drawMarks(); } };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme); new MutationObserver(theme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
@@ -357,6 +358,7 @@ function start(data) {
   const s = store.get(); state.patterns = !!s.patterns; if (Array.isArray(s.saved)) state.saved = s.saved.filter(h => Number.isInteger(h) && h >= 0 && h < hex.n).slice(0, 4);
   $('#views').innerHTML = Object.entries(VIEWS).map(([k, v]) => `<button type="button" data-act="view" data-v="${k}" data-fk="view-${k}">${icon(k)}${v.label}</button>`).join('');
   apply(location.hash.slice(1) || (data && data.h) || '', true); map.setTheme(); cur.d = derive(); render({ view: 1, ask: 1, map: 1, panel: 1, rest: 1, marks: 1 });
+  $('#leg').classList.toggle('klein', small.matches || $('#stage').clientWidth < 640);
   requestAnimationFrame(() => { if (state.sel || state.gem != null) sheet.open('half'); sheet.place(); map.resize(pad(sheet.zicht())); toon(); document.documentElement.dataset.klaar = '1'; });
 }
 addEventListener('hashchange', () => { const h = location.hash.slice(1); if (h === lastHash) return; if (apply(h)) { render({ view: 1, ask: 1, map: 1, panel: 1, rest: 1, marks: 1 }); requestAnimationFrame(toon); } });

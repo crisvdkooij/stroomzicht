@@ -225,7 +225,7 @@ export function buildGrid(geo) {
     }
     return { s, b, r, uren, dir };
   }
-  const firstYear = (ix, els, req) => { for (let y = 0; y < NY; y++) if (evaluate(ix, els, req, y).s <= 1) return y; return -1; };
+  const firstYear = (ix, els, req, van = 0) => { for (let y = van; y < NY; y++) if (evaluate(ix, els, req, y).s <= 1) return y; return -1; };
 
   // Grootste vermogen dat vandaag nog past, over alle aansluitcategorieën heen
   function room(ix, els, req, yi) {
@@ -258,7 +258,7 @@ export function buildGrid(geo) {
     const n = countOf[gran], status = new Uint8Array(n), bott = new Int8Array(n), val = new Float32Array(n);
     for (let u = 0; u < n; u++) {
       const ix = chainIdx(gran, u, idx), ev = evaluate(ix, els, req, yi); status[u] = ev.s; bott[u] = ev.b;
-      if (metric === 'jaar') val[u] = firstYear(ix, els, req);
+      if (metric === 'jaar') val[u] = firstYear(ix, els, req, yi);
       else if (metric === 'max') val[u] = maxFor(gran, u, req, yi, cat);
       else if (metric === 'wachtrij') val[u] = unitQueue(gran, u, req.dirs, yi);
       else if (metric === 'belasting') { let r = 0; for (const k of els) for (const d of req.dirs) r = Math.max(r, load(k, ix[k], d, yi, hour)); val[u] = r; }
