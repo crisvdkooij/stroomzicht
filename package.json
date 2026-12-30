@@ -1,14 +1,22 @@
 {
-  "name": "capaciteitskaart-prototype",
-  "version": "0.1.0",
+  "name": "stroomzicht",
+  "version": "2.0.0",
   "private": true,
-  "description": "Prototype van een capaciteitskaart van het Nederlandse stroomnet, met fictieve data",
+  "description": "Interactieve kaart van de ruimte op het Nederlandse stroomnet: met de officiële cijfers van de netbeheerders",
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "check": "node tools/check-model.mjs"
+    "test": "node --test 'tests/*.test.mjs'",
+    "klik": "node tools/smoke.mjs",
+    "beeld": "node tools/shot.mjs"
   },
   "devDependencies": {
-    "d3": "7.9.0"
-  }
+    "@fontsource-variable/inter": "^6.0.1",
+    "@fontsource/barlow-semi-condensed": "^6.0.1",
+    "d3-selection": "^3.0.0",
+    "d3-transition": "^3.0.1",
+    "d3-zoom": "^3.0.0",
+    "esbuild": "^0.28.2"
+  },
+  "license": "GPL-3.0-only"
 }

@@ -1,6 +1,5 @@
-# Zet het prototype en de filmpagina op GitHub Pages.
+# Controleert elke push, en zet het prototype en de filmpagina op GitHub Pages vanaf de standaardbranch.
 # Publiceert alleen index.html, film.html en de film zelf, niet de rest van de repo.
-# Draait bij elke push naar de standaardbranch, of met de hand via 'Run workflow'.
 name: Publiceer op GitHub Pages
 
 on:
@@ -12,22 +11,40 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: true
-
 jobs:
+  controleer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Model, zoeken en adressen testen
+        run: npm test
+
+      # index.html staat ook als artifact online; wat in de repo staat moet dus precies de laatste bouw zijn
+      - name: Bouwen en vergelijken met de repo
+        run: |
+          npm run build
+          git diff --exit-code --stat index.html film.html
+
   publiceer:
+    needs: controleer
     if: github.ref_name == github.event.repository.default_branch
+    concurrency:
+      group: pages
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Pagina's bouwen
-        run: node build.mjs
 
       - name: Website samenstellen
         run: |
