@@ -40,7 +40,8 @@ def cijfers(rijen, d):
     nu = next((r for r in rijen if r['jaar'] and int(getal(r['jaar'])) == 2026 and (r['aanwezige_transportcapaciteit_' + d] or r['wachtrij_' + d])), rijen[0])
     C, B, W, n = (getal(nu[k + d]) for k in ('aanwezige_transportcapaciteit_', 'benodigde_transportcapaciteit_', 'wachtrij_', 'unieke_verzoeken_'))
     jaar = next((int(getal(r['jaartal_opgelost_' + d])) for r in [nu] + rijen if r['jaartal_opgelost_' + d]), 0); Cs, Bs = reeks(rijen, d)
-    return [rond(C) if B is not None else 0, rond(B) if C else 0, rond(W), int(n or 0), jaar] + ([Cs, Bs] if Cs else [])
+    # een lege wachtrij in de export is iets anders dan nul: dan meldt de netbeheerder niets
+    return [rond(C) if B is not None else 0, rond(B) if C else 0, None if W is None else rond(W), None if n is None else int(n), jaar] + ([Cs, Bs] if Cs else [])
 
 
 # ---------- TenneT: congestiegebieden en stations ----------
@@ -77,7 +78,7 @@ def netjes(vid):
 ruw = {v: netjes(v) for v in vg_rijen}; tel = collections.Counter(n for n, _ in ruw.values()); telkv = collections.Counter((n, kv and kv[0]) for n, kv in ruw.values())
 vg_naam = {v: n if tel[n] == 1 or not kv else f'{n} {kv[0]} kV' + (f' ({kv[1]})' if telkv[(n, kv[0])] > 1 else '') for v, (n, kv) in ruw.items()}
 vg_ids = sorted(vg_rijen); vg_id = {v: i for i, v in enumerate(vg_ids)}
-vg = [[vg_naam[v]] + [cijfers(vg_rijen[v], d) for d in RICHTING] for v in vg_ids]
+vg = [[vg_naam[v]] + [cijfers(vg_rijen[v], d) for d in RICHTING] + [vg_rijen[v][0]['RNB'].strip()] for v in vg_ids]
 log(len(vg), 'voedingsgebieden, met cijfers voor afname', sum(v[1][0] > 0 for v in vg), 'invoeding', sum(v[2][0] > 0 for v in vg), 'met verloop', sum(len(v[1]) > 5 for v in vg))
 
 # ---------- adressen naar buurcellen ----------

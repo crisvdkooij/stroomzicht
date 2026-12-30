@@ -241,15 +241,18 @@ export function buildGrid(geo) {
     }
     return { gran, n, status, bott, val };
   }
-  // wachtrij bij een schakel, zoals gemeld. Is er weer ruimte, dan telt de rij niet meer mee.
-  const wacht = (k, i, dirs, yi, veld) => { const s = S[KEYS[k]]; if (!s.echt || i < 0) return 0; let q = 0; for (const d of dirs) { const v = vanaf(s[d], i); if (!v || YEARS[yi] < v) q += s[d][veld][i]; } return q; };
+  // Wachtrij bij een schakel, zoals gemeld. Een aanvraag komt pas aan de beurt als het regionale net én TenneT weer ruimte hebben;
+  // tot die tijd blijft de rij van nu staan. Hoe de rij groeit, meldt niemand.
+  const dicht = (o, i, yi) => { const v = vanaf(o, i); return v > 0 && YEARS[yi] < v; };
+  const nogInRij = (k, i, d, yi) => yi === 0 || dicht(S[KEYS[k]][d], i, yi) || (k === 1 && dicht(S.tn[d], gebied[i].tennet, yi));
+  const wacht = (k, i, dirs, yi, veld) => { const s = S[KEYS[k]]; if (!s.echt || i < 0) return 0; let q = 0; for (const d of dirs) if (nogInRij(k, i, d, yi)) q += s[d][veld][i]; return q; };
   const queue = (k, i, dirs, yi) => wacht(k, i, dirs, yi, 'W'), aantal = (k, i, dirs, yi) => wacht(k, i, dirs, yi, 'num');
   const unitQueue = (gran, u, dirs, yi, els = [1]) => { const ix = chainIdx(gran, u, idx); return els.includes(1) ? queue(1, ix[1], dirs, yi) : queue(0, ix[0], dirs, yi); };
   // landelijk telt elk voedingsgebied of TenneT-gebied één keer
   function landelijk(k, dirs, yi) {
     const gezien = new Set(), uit = { mw: 0, n: 0 };
-    for (const d of dirs) for (let i = 0; i < S[KEYS[k]].n; i++) { const id = d + (k ? gebied[i].vg : d === 'A' ? tennet[i].a : tennet[i].i); if (gezien.has(id)) continue; gezien.add(id); uit.mw += queue(k, i, [d], yi); uit.n += aantal(k, i, [d], yi); }
-    if (k) for (const v of zonder) for (const d of dirs) { uit.mw += v[d][2]; uit.n += v[d][3]; }
+    for (const d of dirs) for (let i = 0; i < S[KEYS[k]].n; i++) { const id = d + (k ? gebied[i].vg : d === 'A' ? tennet[i].a : tennet[i].i); const mw = queue(k, i, [d], yi); if (gezien.has(id) || !mw && yi) continue; gezien.add(id); uit.mw += mw; uit.n += aantal(k, i, [d], yi); }
+    if (k) for (const v of zonder) for (const d of dirs) if (!yi || !v[d][4] || YEARS[yi] < v[d][4]) { uit.mw += v[d][2]; uit.n += v[d][3]; }
     return uit;
   }
   const zonder = (() => { const m = new Set(gebied.map(g => g.vg)); return vg.filter(v => !m.has(v.id)); })();
@@ -319,5 +322,5 @@ export function buildGrid(geo) {
     return [...best.values()].sort((a, b) => a.km - b.km).slice(0, max).map(p => ({ ...p, max: maxVan(chain(d.gran, p.u), d.req, d.yi, d.cat) }));
   }
 
-  return { S, scenario, setScenario, countOf, chain, unitOfHex, capAt, evaluate, firstYear, maxVan, computeUnits, distribution, queue, aantal, unitQueue, landelijk, load, info, hours, overflow, projects, plannen, posOf, nearby, urb };
+  return { S, scenario, setScenario, countOf, chain, unitOfHex, capAt, evaluate, firstYear, maxVan, computeUnits, distribution, queue, aantal, nogInRij, unitQueue, landelijk, load, info, hours, overflow, projects, plannen, posOf, nearby, urb };
 }

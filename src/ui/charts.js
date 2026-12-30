@@ -47,6 +47,12 @@ export function seriesChart(b, yi) {
 // de jaren als knoppen, met een ruit in het jaar waarin een uitbreiding klaar is
 export const yearRow = (cells, yi) => `<div class="tline">${cells.map((c, i) => `<button type="button" class="ty${i === yi ? ' cur' : ''}" style="--c:var(--s${c.s})" data-act="year" data-v="${YEARS[i]}" data-fk="ty-${i}" data-tip="${esc(c.tip)}" aria-label="${esc(c.tip.replace('|', '. '))}">${c.proj ? '<u></u>' : ''}<i></i><span>’${String(YEARS[i]).slice(2)}</span></button>`).join('')}</div>`;
 
+// kolommen met een getal erboven waar dat helpt; met act erbij zijn het knoppen
+export function columns(l) {
+  const mx = Math.max(...l.map(c => c.v), 1e-9);
+  return `<div class="kol">${l.map(c => { const tag = c.act ? 'button' : 'div'; return `<${tag}${c.act ? ` type="button" data-act="${c.act[0]}" data-v="${c.act[1]}" data-fk="kol-${c.act[1]}"` : ''} class="${c.cur ? 'cur' : ''}" data-tip="${esc(c.tip)}" aria-label="${esc(c.tip.replace('|', ': '))}"><b>${c.val}</b><i style="--h:${(c.v / mx).toFixed(4)}"></i><small>${c.label}</small></${tag}>`; }).join('')}</div>`;
+}
+
 export const facts = l => `<div class="facts">${l.map(([a, b, c]) => `<div class="fact"><span>${a}</span><b>${esc(b)}</b><small>${esc(c)}</small></div>`).join('')}</div>`;
 export const hbar = (label, share, max, val) => `<div class="hbar"><span>${label}</span><span class="tr"><i style="width:${(share / Math.max(0.01, max) * 100).toFixed(1)}%"></i></span><span class="v">${val}</span></div>`;
 export const chip = (act, v, label, on, extra = '') => `<button type="button" class="chip" data-act="${act}" data-v="${esc(v)}" data-fk="${act}-${esc(v)}" aria-pressed="${on}"${extra}>${label}</button>`;

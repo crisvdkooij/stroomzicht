@@ -2,11 +2,12 @@
 import { YEARS, CHAIN, FASE, FLEX_UREN, FLEX_MAX, REGIO_MAX, RUIM } from '../model/grid.js';
 import * as T from './text.js';
 import { plek, plekCode } from './hash.js';
+import { createRij, GW } from './rij.js';
 import { statusBar, runs, dayChart, seriesChart, yearRow, facts, hbar, blk, chip, chips } from './charts.js';
 const { esc, nf, fmtMW, fmtMWh, pct, cap1, uur, icon, lijst, HOME, RUNGS, DIRW, GRANW, ST_SHORT, statusLabels, BRON } = T;
 const link = (url, txt) => `<a href="${url}" target="_blank" rel="noopener">${txt}</a>`;
 
-export function createPanels({ geo, grid, state, cur }) {
+export function createPanels({ geo, grid, state, cur, wr }) {
   const { hex, koppel, gemeenten, places, gebied, tennet, vg } = geo;
   const stChip = (s, label) => `<span class="st s${s}"><i class="ico">${icon('s' + s, '')}</i>${label}</span>`;
 
@@ -46,7 +47,7 @@ export function createPanels({ geo, grid, state, cur }) {
       return [['Ja, dat kan', 'Ja, het kan nog net', 'Ja, met slim sturen', 'Eerst moet het net zwaarder'][s],
         [`Er is ruimte in deze buurt voor ${een}.`, `Het net in deze buurt is krap, maar ${een} past nog.`, `Het net zit hier op piekuren vol. Met slimme sturing past ${een} wel.`, `Het net in deze buurt is overbelast. ${plan}`][s]];
     }
-    const rij = a.q > 0 ? s >= 2 ? ` In de wachtrij: ${fmtMW(a.q)}.` : ` Er lopen al aanvragen voor ${fmtMW(a.q)}.` : '';
+    const rij = a.q > 0 ? s >= 2 ? ` In de wachtrij: ${GW(a.q)}.` : ` Er lopen al aanvragen voor ${GW(a.q)}.` : '';
     if (!d.req.mw) return [statusLabels(d)[s], b.echt ? [`${b.bron} meldt hier ruimte voor ${DIRW[d.dir]}.${rij}`, `${b.bron} meldt hier beperkte ruimte voor ${DIRW[d.dir]}.${rij}`, `${mis(b)}${rij} ${ruimteZin(a)}`, `${mis(b)}${rij} ${ruimteZin(a)}`][s]
       : [`Hier is ruimte voor ${DIRW[d.dir]}.`, `${het} is bijna vol.`, `${het} zit op piekuren vol.`, `${het} zit vol.`][s]];
     const tePlus = s >= 2 && b.nu < 2 && ev.na === 9999 && a.max > 0;
@@ -69,7 +70,7 @@ export function createPanels({ geo, grid, state, cur }) {
     f.push([ev.s >= 2 ? 'Knelpunt' : 'Krapste schakel', CHAIN[ev.b].short, b.echt ? (b.C && !d.yi ? bezet(b) : 'van ' + b.bron) : `${pct(ev.r)} op de piek`]);
     if (a.op) f.push(['Ruimte tot', String(YEARS[a.tot + 1]), 'dan raakt de ruimte op']);
     else f.push(['Ruimte vanaf', cap1(a.fyTxt), a.fyTxt === 'onbekend' ? 'geen jaar genoemd' : a.fyTxt.startsWith('nu') ? 'er is geen tekort' : 'volgens ' + (a.slot.bron || 'het voorbeeld')]);
-    if (max === undefined) f.push([ev.s >= 2 || !(a.q > 0) ? 'Wachtrij' : 'Al aangevraagd', a.q > 0 ? fmtMW(a.q) : 'geen', a.n > 0 ? nf(a.n) + ' aanvragen' : 'gemeld voor dit gebied']);
+    if (max === undefined) f.push([ev.s >= 2 || !(a.q > 0) ? 'Wachtrij' : 'Al aangevraagd', a.q > 0 ? fmtMW(a.q) : b.echt && b.W === null && ev.s >= 2 ? 'niet gemeld' : 'geen', a.n > 0 ? nf(a.n) + ' aanvragen' : a.q > 0 ? 'aantal niet gemeld' : 'gemeld voor dit gebied']);
     return facts(f);
   }
 
@@ -171,11 +172,13 @@ export function createPanels({ geo, grid, state, cur }) {
   }
 
   function summary(d, a) {
+    if (d.view === 'wachtrij') return rij.samenvatting(d, a);
     const [h, p] = verdict(d, a), naam = `${a.naam} (${a.gem.name})`;
     return [`Stroomzicht, ${naam}, peiljaar ${state.year}`, `Vraag: ${vraag(d)}`, `${h}. ${p}`, a.max !== undefined ? `Past hooguit: ${a.max === null ? 'geen getal bekend' : a.max > 0 ? fmtMW(a.max) : 'niets'}` : '', `${a.ev.s >= 2 ? 'Knelpunt' : 'Krapste schakel'}: ${a.b.name}`, `Ruimte vanaf: ${a.fyTxt}${a.op ? `, tot ${YEARS[a.tot + 1]}` : ''}`, a.q > 0 ? `Wachtrij: ${fmtMW(a.q)}${a.n ? `, ${nf(a.n)} aanvragen` : ''}` : '', `Voedingsgebied ${a.g.name}, station ${a.g.station}, netbeheerder ${a.g.rnb}`,
       officieel(d) ? `Bron: ${T.ATTRIB} Indicatief, vraag altijd een offerte aan.` : '', voorbeeld(d) ? 'Let op: wijkstation en straat zijn voorbeeldcijfers.' : ''].filter(Boolean).join('\n').replace(/\u00a0/g, ' ');
   }
   function vraag(d) {
+    if (d.view === 'wachtrij') return `wachtrij voor ${DIRW[d.dir]} ${d.els[0] ? 'op het regionale net' : 'bij TenneT'}`;
     if (!d.keten) return `${RUNGS.find(r => r.k === state.level).name}, ${DIRW[d.dir]}`;
     if (d.klein) return HOME[state.home].een + (d.zwaar ? ' met een zwaardere of nieuwe aansluiting' : ' binnen de huidige aansluiting');
     if (d.view === 'opwek') return `${T.TECH[state.tech][1]} van ${fmtMW(d.mw)}`;
@@ -188,11 +191,12 @@ export function createPanels({ geo, grid, state, cur }) {
 
   function detail(d) {
     const sel = state.sel, a = analyse(sel, d), [h, p] = verdict(d, a), s = a.ev.s, saved = state.saved.includes(plekCode(sel));
-    return `<header class="phead"><div><h2>${esc(a.naam)}</h2><p>${a.gem.name === a.naam ? '' : esc(a.gem.name) + ' · '}voedingsgebied ${esc(a.g.name)} · ${esc(a.g.rnb)}</p></div>
+    const kop = `<header class="phead"><div><h2>${esc(a.naam)}</h2><p>${a.gem.name === a.naam ? '' : esc(a.gem.name) + ' · '}voedingsgebied ${esc(a.g.name)} · ${esc(a.g.rnb)}</p></div>
         <button type="button" class="iconbtn" data-act="save" data-fk="save" aria-pressed="${saved}" data-tip="${saved ? 'Uit de vergelijking halen' : 'Bewaren om te vergelijken'}" aria-label="${saved ? 'Uit de vergelijking halen' : 'Bewaren om te vergelijken'}">${icon('pin')}</button>
-        <button type="button" class="iconbtn" data-act="unsel" data-fk="unsel" aria-label="Sluit deze plek">${icon('close')}</button></header>
+        <button type="button" class="iconbtn" data-act="unsel" data-fk="unsel" aria-label="Sluit deze plek">${icon('close')}</button></header>`;
+    return d.view === 'wachtrij' ? kop + rij.detail(d, a) : `${kop}
       <div class="verdict v${s}"><i class="ico">${icon('s' + s, '')}</i><div><h3>${esc(h)}</h3><p>${esc(p)}</p></div></div>
-      ${voorbeeldNote(d)}${factList(d, a)}${optBlock(options(d, a))}${chainBlock(d, a)}${forecast(d, a)}${reeksBlock(d, a)}${dayBlock(d, a)}${nearBlock(d, sel, s)}
+      ${voorbeeldNote(d)}${factList(d, a)}${optBlock(options(d, a))}${officieel(d) ? rij.blok(d, a) : ''}${chainBlock(d, a)}${forecast(d, a)}${reeksBlock(d, a)}${dayBlock(d, a)}${nearBlock(d, sel, s)}
       <div class="acts"><button type="button" class="btn" data-act="copy" data-fk="copy">${icon('copy')}Kopieer samenvatting</button>${d.view === 'regio' ? `<button type="button" class="btn" data-act="gem" data-v="${a.gem.id}" data-fk="naar-gem">${icon('regio')}Gemeente ${esc(a.gem.name)}</button>` : ''}</div>`;
   }
 
@@ -230,17 +234,19 @@ export function createPanels({ geo, grid, state, cur }) {
 
   /* ---------- het hele land ---------- */
   const naamVan = (gran, u, d) => gran === 'hex' ? plaatsnaam(u) : gran === 'gebied' ? gebied[u].name : d.req.dirs[0] === 'I' ? tennet[u].nameI : tennet[u].name;
-  const GW = mw => mw >= 1000 ? nf(mw / 1000, 1) + '\u00a0GW' : fmtMW(mw);
+  const zoekblok = d => `<div class="cta"><b>Waar gaat het om?</b><span>Zoek een postcode, plaats of ${d.view === 'regio' ? 'gemeente' : 'station'}, of klik op de kaart.</span><div class="ctab"><button type="button" class="btn prim" data-act="zoek" data-fk="zoek">${icon('search')}Zoek een plek</button>${navigator.geolocation && window.self === window.top ? `<button type="button" class="btn" data-act="hier" data-fk="hier">${icon('hier')}Mijn locatie</button>` : ''}</div></div>`;
+  const rij = createRij({ geo, grid, state, wr, P: { forecast, zoekblok, plaatsnaam, stChip } });
   function overview(d) {
+    if (d.view === 'wachtrij') return rij.overzicht(d);
     const v = d.view, labels = statusLabels(d), sh = grid.distribution(cur.statusUnits(), d.weight), ok = sh[0] + sh[1]; let h = '';
     const wat = d.klein ? HOME[state.home].een + (d.zwaar ? ' met zwaardere aansluiting' : '') : d.req.mw ? vraag(d).replace(/, .*/, '') : DIRW[d.dir];
     h += `<header class="phead"><div><h2>${d.wil ? `${cap1(wat)} ${/^(zonnepanelen|\d+ nieuwe)/.test(wat) ? 'passen' : 'past'} op ${pct(ok)} van ${d.weight === 'adr' ? 'de adressen' : 'het land'}` : `${pct(ok)} van het land heeft ruimte voor ${wat}`}</h2><p>${state.year === 2026 ? 'De stand van nu' : 'Prognose voor ' + state.year}, ${GRANW[d.gran]}</p></div></header>${voorbeeldNote(d)}`;
-    h += `<div class="cta"><b>Waar gaat het om?</b><span>Zoek een postcode, plaats of ${v === 'regio' ? 'gemeente' : 'station'}, of klik op de kaart.</span><div class="ctab"><button type="button" class="btn prim" data-act="zoek" data-fk="zoek">${icon('search')}Zoek een plek</button>${navigator.geolocation && window.self === window.top ? `<button type="button" class="btn" data-act="hier" data-fk="hier">${icon('hier')}Mijn locatie</button>` : ''}</div></div>`;
+    h += zoekblok(d);
     h += `<div class="alleen-m">${statusBar(sh, labels, 'big')}<ul class="rows">${labels.map((l, i) => `<li>${stChip(i, l)}<b>${pct(sh[i])}</b></li>`).join('')}</ul></div>`;
     if (d.klein) h += blk('Twee verschillende vragen', '<ol class="how"><li><b>Past het binnen uw huidige aansluiting?</b> Dan tellen alleen de straat en het wijkstation. Daarover bestaan geen open cijfers.</li><li><b>Hebt u een zwaardere of nieuwe aansluiting nodig?</b> Dan telt sinds 1 juli 2026 de hele keten, en komt u bij een vol net op de wachtlijst. Daarover geven de netbeheerders cijfers per postcode.</li></ol>', link(BRON.juli, 'De nieuwe werkwijze bij Netbeheer Nederland'));
     if (officieel(d)) {
       const k = d.els.includes(1) ? 1 : 0, w = grid.landelijk(k, d.req.dirs, d.yi), pr = grid.projects.filter(p => d.els.includes(p.k)), half = YEARS.findIndex((_, y) => { const x = grid.distribution(cur.unitsAt(y), d.weight); return y >= d.yi && x[0] + x[1] >= 0.5; });
-      h += facts([[`Wachtrij ${k ? 'regionaal' : 'bij TenneT'}`, GW(w.mw), d.yi ? 'waar dan nog geen ruimte is' : nf(w.n) + ' aanvragen'], ['Past op de helft', half < 0 ? 'Na 2036' : half === d.yi ? (d.yi ? 'In ' + state.year : 'Nu') : String(YEARS[half]), 'van ' + (d.weight === 'adr' ? 'de adressen' : 'het land')], ['Uitbreidingen', `${nf(pr.filter(p => p.year <= state.year).length)} / ${nf(pr.length)}`, 'klaar in ' + state.year]]);
+      h += facts([[`Wachtrij ${k ? 'regionaal' : 'bij TenneT'}`, GW(w.mw), d.yi ? 'waar dan nog geen ruimte is' : d.req.dirs.length > 1 ? 'afname plus invoeding' : nf(w.n) + ' aanvragen'], ['Past op de helft', half < 0 ? 'Na 2036' : half === d.yi ? (d.yi ? 'In ' + state.year : 'Nu') : String(YEARS[half]), 'van ' + (d.weight === 'adr' ? 'de adressen' : 'het land')], ['Uitbreidingen', `${nf(pr.filter(p => p.year <= state.year).length)} / ${nf(pr.length)}`, 'klaar in ' + state.year]]) + `<p class="note"><button type="button" class="link" data-act="rij" data-v="${k ? 'ms' : 'hs'}|${d.req.dirs[0]}" data-fk="naar-rij">Bekijk alle wachtrijcijfers</button></p>`;
     }
     if (v === 'regio') h += gemTable(d);
     if (v === 'expert') h += assetTable(d);
@@ -290,7 +296,7 @@ export function createPanels({ geo, grid, state, cur }) {
       ${d.req.mw && !d.klein ? row('Past hooguit', p => p.max === null ? 'Geen cijfer' : `<b>${p.max > 0 ? fmtMW(p.max) + (d.cat.gran === 'gebied' && p.max >= REGIO_MAX ? ' of meer' : '') : 'Niets'}</b>`) : ''}
       ${row('Krapste schakel', p => `${esc(p.b.name)}${p.ev.r >= 0 ? `<small>${pct(p.ev.r)} bezet</small>` : ''}`)}
       ${row('Ruimte vanaf', p => cap1(p.fyTxt) + (p.op ? `<small>tot ${YEARS[p.tot + 1]}</small>` : ''))}
-      ${officieel(d) ? row('Wachtrij', p => p.q > 0 ? `${fmtMW(p.q)}${p.n ? `<small>${nf(p.n)} aanvragen</small>` : ''}` : 'geen') : ''}
+      ${officieel(d) ? row('Wachtrij', p => p.q > 0 ? `${fmtMW(p.q)}${p.n ? `<small>${nf(p.n)} aanvragen</small>` : ''}` : p.b.W === null && p.ev.s >= 2 ? 'niet gemeld' : 'geen') : ''}
       ${row('Voedingsgebied', p => esc(p.g.name))}
       ${row('Netbeheerder', p => esc(p.g.rnb))}</tbody></table></div>`;
   }
@@ -300,10 +306,10 @@ export function createPanels({ geo, grid, state, cur }) {
     <p class="lead"><b>De ruimte op het regionale net en het hoogspanningsnet is officieel. De cijfers over uw eigen straat zijn een voorbeeld.</b> Alles is indicatief en verandert regelmatig. Alleen een offerte van de netbeheerder geeft zekerheid. De nieuwste cijfers staan op de ${link(BRON.kaart, 'capaciteitskaart van Netbeheer Nederland')}.</p>
     <div class="cols"><section><h3>Officieel</h3><ul><li>Per gebied: is er ruimte, hoeveel staat er in de wachtrij en in welk jaar verwacht de netbeheerder weer ruimte. ${nf(vg.length)} voedingsgebieden van de regionale netbeheerders en ${geo.congestie.tn.length} gebieden van TenneT.</li><li>Capaciteit en belasting, waar de netbeheerder die geeft.</li><li>${nf(grid.projects.length)} geplande uitbreidingen, met jaar en fase.</li><li>Welk gebied bij een volledige postcode hoort.</li><li>Stations en lijnen, gemeenten, plaatsen, postcodes en adressen.</li><li>De regels voor contracten en wachtlijsten, stand december 2026.</li></ul></section>
     <section><h3>Geschat</h3><ul><li>Hoe de piek over de dag verdeeld is, en dus ook of iets buiten de piek past. Daarvoor dient een standaardprofiel.</li><li>De groei waar de netbeheerder geen prognose geeft: ${nf(geo.congestie.groei[0] * 100, 1)}% per jaar voor afname en ${nf(geo.congestie.groei[1] * 100, 1)}% voor invoeding, de middelste waarde van de gebieden met een prognose.</li><li>Het jaar waarin vrije ruimte weer opraakt, uit de prognose van de netbeheerder en de aanvragen van nu.</li><li>De kleur per buurt op de kaart: het gebied waar de meeste postcodes van die buurt onder vallen. Zoek op volledige postcode voor het precieze gebied.</li><li>De route naar het landelijke net: de kortste weg over echte lijnen.</li></ul></section>
-    <section><h3>Voorbeeld</h3><ul><li>De belasting van wijkstations en kabels in de straat. Daarover bestaan geen open cijfers, dus die zijn verzonnen.</li><li>Dit raakt alleen de vraag of iets thuis binnen uw huidige aansluiting past, en het netvlak Laagspanning. Voor een zwaardere aansluiting thuis zijn de cijfers officieel. Overal waar het meetelt, staat dat erbij.</li></ul></section></div>
+    <section><h3>Voorbeeld</h3><ul><li>De belasting van wijkstations en kabels in de straat. Daarover bestaan geen open cijfers, dus die zijn verzonnen.</li><li>Wie er in de wachtrij staan, sinds wanneer en in welke buurt. De netbeheerders melden alleen een totaal per gebied. Melden ze een tekort zonder getal, dan staat er ook een verzonnen cijfer. Dat telt niet mee in de totalen.</li><li>De belasting in de straat raakt alleen de vraag of iets thuis binnen uw huidige aansluiting past, en het netvlak Laagspanning. Voor een zwaardere aansluiting thuis zijn de cijfers officieel. Overal waar het meetelt, staat dat erbij.</li></ul></section></div>
     <h3>Zo rekent de kaart</h3><p>De status van de netbeheerder is leidend. Meldt die een tekort of een onderzoek met wachtrij, dan past een nieuwe aanvraag niet, tot het jaar dat de netbeheerder noemt. Is er geen tekort en is de capaciteit bekend, dan telt de kaart uw vraag op bij de belasting en de aanvragen die al lopen: tot ${pct(RUIM)} is er ruimte, tot 100% past het krap. Gaat het naar schatting hooguit ${FLEX_UREN} uur per dag mis, en zit het net zonder u onder ${pct(FLEX_MAX)}, dan staat er dat het buiten de piek kan. Past uw vraag alleen als een deel van de lopende aanvragen niet doorgaat, dan staat er krap. De zwakste schakel bepaalt het oordeel. Een later jaar is een prognose: wat nu gepland staat, kan uitlopen.</p>
     <h3>Stand van de cijfers</h3><p>${Object.entries(st).map(([k, v]) => `${esc(k)}: ${T.datum(v)}`).join('. ')}. De kaart haalt zelf geen nieuwe cijfers op.</p>
     <h3>Bronnen</h3><p>Ruimte, wachtrij en uitbreidingen: ${T.ATTRIB} Aan deze gegevens kunnen geen rechten worden ontleend.</p><p>Net en water: © OpenStreetMap-bijdragers (ODbL), via Overture Maps. Gemeenten en plaatsen: Overture Maps. Adressen: BAG, via Overture Maps. Code: GPL-3.0, op ${link('https://github.com/crisvdkooij/stroomzicht', 'GitHub')}.</p>`; };
 
-  return { analyse, detail, gemeente, gemText, overview, compare, about, summary, vraag, plaatsnaam, naamVan, stChip };
+  return { rij, GW, analyse, detail, gemeente, gemText, overview, compare, about, summary, vraag, plaatsnaam, naamVan, stChip };
 }

@@ -9,13 +9,14 @@ Stroomzicht laat zien waar ruimte is op het Nederlandse stroomnet, en wat u kunt
 
 `index.html` is één bestand zonder externe verzoeken. Het opent ook zonder server en zonder internet.
 
-## Vijf weergaven
+## Zes weergaven
 
 | Weergave | Vraag | Bijzonder |
 |---|---|---|
 | Thuis | Kan mijn warmtepomp, laadpaal of zonnedak erbij? | Binnen de huidige aansluiting, of zwaarder en nieuw met de wachtlijst van juli 2026 |
 | Bedrijf | Is er ruimte voor X MW? | Vermogen en gebruikstijd tellen echt mee |
 | Opwek & opslag | Waar kan ik invoeden of opslaan? | Zon, wind, en batterijen die vrij handelen of meebewegen met het net |
+| Wachtrij | Hoeveel wacht er, waar en tot wanneer? | Vermogen en aantal aanvragen per voedingsgebied en TenneT-gebied, voor afname en invoeding. Met een voorbeeld van wie er wachten en in welke buurt |
 | Regio & beleid | Waar knelt het, en tot wanneer? | Rapport per gemeente, met wachtrij, voedingsgebieden en geplande uitbreidingen |
 | Netexpert | Hoe staat elk netvlak ervoor? | Hoogspanning, regionaal net en laagspanning apart, hoe vol per uur, sorteerbare lijst |
 
@@ -38,7 +39,7 @@ Tot 20 MW tellen het regionale net en het hoogspanningsnet van TenneT mee, daarb
 
 - **Officieel:** per voedingsgebied (606) en TenneT-gebied (23) de status, de wachtrij, het verwachte jaar met ruimte en, waar gegeven, capaciteit en belasting tot 2036; 577 geplande uitbreidingen; het gebied bij elke volledige postcode. Stand december 2026, uit de open exports van de capaciteitskaart. Ook echt: 33 koppelstations, 280 onderstations en de lijnen ertussen, 342 gemeenten, 2.547 plaatsen en 10 miljoen adressen.
 - **Geschat:** de verdeling van de piek over de dag, de groei waar geen prognose is, het gebied per buurcel (de meeste postcodes tellen) en de route naar het koppelstation.
-- **Voorbeeld:** de belasting van wijkstations en kabels in de straat. Daarover bestaan geen open cijfers. Ze zijn verzonnen, met een vast zaadje, en tellen alleen bij de vraag of iets thuis binnen de huidige aansluiting past, en op het netvlak Laagspanning. De kaart zet dat erbij.
+- **Voorbeeld:** de belasting van wijkstations en kabels in de straat. Daarover bestaan geen open cijfers. Ze zijn verzonnen, met een vast zaadje, en tellen alleen bij de vraag of iets thuis binnen de huidige aansluiting past, en op het netvlak Laagspanning. Ook verzonnen: wie er in de wachtrij staan, sinds wanneer en in welke buurt, en een getal waar de netbeheerder wel een tekort meldt maar geen wachtrij. Die uitsplitsing telt op tot het officiële getal; verzonnen getallen tellen nooit mee in een officieel totaal. De kaart zet er overal Voorbeeld bij.
 
 De cijfers zijn indicatief en verversen niet vanzelf. Zie [tools/geo](tools/geo/README.md) om ze bij te werken. Alleen een offerte van de netbeheerder geeft zekerheid.
 
@@ -47,7 +48,8 @@ De cijfers zijn indicatief en verversen niet vanzelf. Zie [tools/geo](tools/geo/
 ```
 src/data/          gemeenten, water, buurcellen, het net en de officiële congestiecijfers, uit open data
 src/model/geo.js   pakt de geodata uit, met zoeken op plek en routes over het net
-src/model/grid.js  status, wachtrij, uitbreidingen, scenario's en alle rekenregels
+src/model/grid.js  status, uitbreidingen, scenario's en alle rekenregels
+src/model/wachtrij.js  de wachtrij: wat gemeld is, en het verzonnen voorbeeld voor de rest
 src/map.js         de kaart, in vier canvaslagen
 src/app.js         keuzes, kaart, tijdbalk en knoppen
 src/ui/            panelen, grafieken, zoeken, adres, en het blad op de telefoon

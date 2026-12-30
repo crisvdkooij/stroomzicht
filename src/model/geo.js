@@ -77,7 +77,7 @@ export function buildGeo(LAND, NET, CONG) {
 
   /* gebieden van de netbeheerders. Een gebied is een stuk net met één antwoord: hetzelfde voedingsgebied, dezelfde status en
      hetzelfde TenneT-gebied. Kleine gebieden zonder eigen buurcel staan niet op de kaart, maar zijn wel te vinden op postcode. */
-  const vg = CONG.vg.map(([name, A, I], id) => ({ id, name, A, I, adr: 0, x: 0, y: 0, hexes: [] }));
+  const vg = CONG.vg.map(([name, A, I, rnb], id) => ({ id, name, A, I, rnb, adr: 0, x: 0, y: 0, hexes: [] }));
   const gebied = CONG.geb.map(([v, kA, kI, par, rnb, st], id) => ({ id, vg: v, kA, kI, tennet: par, rnb: CONG.rnb[rnb], station: CONG.st[st][0], os: CONG.st[st][1], name: vg[v].name, hexes: [], adr: 0 }));
   for (let i = 0; i < n; i++) { const g = gebied[hex.gebied[i]], v = vg[g.vg]; g.hexes.push(i); v.hexes.push(i); g.adr += hex.adr[i]; v.adr += hex.adr[i]; }
   for (const v of vg) { if (!v.hexes.length) continue; let x = 0, y = 0, w = 0; for (const i of v.hexes) { const a = hex.adr[i] + 1; x += hex.x[i] * a; y += hex.y[i] * a; w += a; } v.x = x / w; v.y = y / w; }

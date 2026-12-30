@@ -18,6 +18,7 @@ export const VIEWS = {
   thuis:   { label: 'Thuis', h: 'Kan het bij mij thuis?', lede: 'Kies wat u wilt aansluiten, en of uw aansluiting daarvoor zwaarder moet.', level: 'keten', metric: 'status', layers: { lines: false, stations: false, projects: false, queue: false, operators: false, gemeenten: false, labels: true } },
   bedrijf: { label: 'Bedrijf', h: 'Is er ruimte voor mijn bedrijf?', lede: 'Stel in hoeveel vermogen u nodig hebt en wanneer. De kaart toont waar dat past, met de cijfers van de netbeheerders.', level: 'keten', metric: 'status', layers: { lines: true, stations: true, projects: false, queue: false, operators: false, gemeenten: false, labels: true } },
   opwek:   { label: 'Opwek & opslag', h: 'Waar kan ik invoeden of opslaan?', lede: 'Voor zonneparken, windparken en batterijen.', level: 'keten', metric: 'status', layers: { lines: true, stations: true, projects: false, queue: false, operators: false, gemeenten: false, labels: true } },
+  wachtrij: { label: 'Wachtrij', h: 'Hoe lang is de wachtrij?', lede: 'Hoeveel vermogen en hoeveel aanvragen op ruimte wachten, per gebied. Zoek een plek of klik op de kaart.', level: 'ms', metric: 'wachtrij', layers: { lines: false, stations: false, projects: false, queue: false, operators: false, gemeenten: false, labels: true } },
   regio:   { label: 'Regio & beleid', h: 'Waar knelt het, en tot wanneer?', lede: 'Klik op een gemeente voor de stand, de wachtrij en de plannen. Verken daarna wat er verandert als het tempo anders wordt.', level: 'keten', metric: 'status', layers: { lines: false, stations: false, projects: false, queue: true, operators: false, gemeenten: true, labels: true } },
   expert:  { label: 'Netexpert', h: 'Elk netvlak, elk uur', lede: 'Bekijk elk netvlak apart, kies wat de kaart kleurt en schuif door de dag.', level: 'hs', metric: 'status', layers: { lines: true, stations: true, projects: false, queue: false, operators: false, gemeenten: false, labels: true } },
 };
@@ -40,8 +41,8 @@ export const RUNGS = [
   { k: 'ms',  name: 'Regionaal net', kv: '50–10 kV',  sub: 'Netbeheerder · officiële cijfers', tf: 'wijkstation' },
   { k: 'ls',  name: 'Laagspanning', kv: '0,4 kV',       sub: 'Uw straat · voorbeeldcijfers', tf: null },
 ];
-export const METRICS = { status: 'Status', max: 'Hoeveel past er', jaar: 'Jaar met ruimte', wachtrij: 'Wachtrij', knelpunt: 'Knelpunt', belasting: 'Hoe vol het zit' };
-export const VIEW_METRICS = { thuis: [], bedrijf: ['status', 'max', 'jaar'], opwek: ['status', 'max', 'jaar'], regio: ['status', 'jaar', 'wachtrij', 'knelpunt'], expert: ['status', 'knelpunt', 'jaar', 'wachtrij', 'belasting'] };
+export const METRICS = { status: 'Status', max: 'Hoeveel past er', jaar: 'Jaar met ruimte', wachtrij: 'Wachtrij in MW', aantal: 'Aantal aanvragen', knelpunt: 'Knelpunt', belasting: 'Hoe vol het zit' };
+export const VIEW_METRICS = { thuis: [], bedrijf: ['status', 'max', 'jaar', 'wachtrij'], opwek: ['status', 'max', 'jaar', 'wachtrij'], wachtrij: ['wachtrij', 'aantal', 'status'], regio: ['status', 'jaar', 'wachtrij', 'aantal', 'knelpunt'], expert: ['status', 'knelpunt', 'jaar', 'wachtrij', 'aantal', 'belasting'] };
 export const LAYERS = { lines: 'Lijnen en kabels', stations: 'Stations', projects: 'Uitbreidingen', queue: 'Wachtrij als bollen', gemeenten: 'Gemeentegrenzen', operators: 'Grenzen netbeheerders', labels: 'Plaatsnamen' };
 export const GRANW = { hex: 'per buurt', gebied: 'per voedingsgebied', tennet: 'per TenneT-gebied' };
 export const ST_SHORT = { echt: ['ruimte', 'beperkte ruimte', 'in onderzoek, met wachtrij', 'tekort, met wachtrij'], voorbeeld: ['ruimte', 'krap', 'vol op de piek', 'vol'] };

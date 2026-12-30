@@ -16,7 +16,7 @@ export function toHash(s) {
   if (v === 'regio') { if (s.aud !== 'woningen') o.push('a' + s.aud); if (s.gem != null) o.push('g' + s.gem); }
   if (v === 'expert' && s.cat !== 'ms') o.push('c' + s.cat);
   if (v !== 'thuis' && v !== 'opwek' && s.dir === 'I') o.push('ri');
-  if (s.level !== std.level) o.push('n' + s.level); if (s.metric !== 'status' && VIEW_METRICS[v].includes(s.metric)) o.push('m' + s.metric); if (s.metric === 'belasting' && s.hour >= 0) o.push('u' + s.hour);
+  if (s.level !== std.level) o.push('n' + s.level); if (s.metric !== std.metric && VIEW_METRICS[v].includes(s.metric)) o.push('m' + s.metric); if (s.metric === 'belasting' && s.hour >= 0) o.push('u' + s.hour);
   if (s.year !== 2026) o.push('y' + s.year); if (s.sel) { o.push('h' + s.sel.hex); if (s.sel.geb != null) o.push('e' + s.sel.geb); }
   const c = s.sc; if (c.groei !== 1 || c.vertraging || c.flex) o.push(`s${Math.round(c.groei * 10)}x${c.vertraging}x${Math.round(c.flex * 100)}`);
   if (s.saved.length > 1) for (const h of s.saved) o.push('p' + h);
@@ -26,13 +26,13 @@ export function toHash(s) {
 // Alles wat van buiten komt wordt hier gecontroleerd; onbekende stukjes vallen weg.
 export function fromHash(h, { geo }) {
   const [v, ...t] = String(h || '').split('-'); if (!v) return { view: 'bedrijf' }; if (!Object.hasOwn(VIEWS, v)) return null;
-  const o = { view: v, level: VIEWS[v].level, metric: 'status', hour: -1, year: 2026, sel: null, gem: null, sc: {}, dir: 'A', saved: [] }, has = (l, k) => Object.hasOwn(l, k);
+  const o = { view: v, level: VIEWS[v].level, metric: VIEWS[v].metric, hour: -1, year: 2026, sel: null, gem: null, sc: {}, dir: 'A', saved: [] }, has = (l, k) => Object.hasOwn(l, k);
   if (v === 'thuis') Object.assign(o, { home: 'warmtepomp', zwaar: false }); if (v === 'bedrijf') Object.assign(o, { power: 2, own: 'dag' }); if (v === 'opwek') Object.assign(o, { tech: 'zon', gen: 15, batt: 'vrij' }); if (v === 'regio') o.aud = 'woningen'; if (v === 'expert') o.cat = 'ms';
   for (const x of t) {
     const k = x[0], a = x.slice(1), n = /^\d+$/.test(a) ? +a : NaN;
     if (k === 'k' && has(HOME, a)) o.home = a; else if (k === 'z') o.zwaar = a === '1'; else if (k === 'o' && has(OWNS, a)) o.own = a; else if (k === 't' && has(TECH, a)) o.tech = a; else if (k === 'b') o.batt = a === '1' ? 'net' : 'vrij'; else if (k === 'a' && has(AUD, a)) o.aud = a;
     else if (k === 'w' && n > 0 && PW[v]) o[PW[v].key] = Math.max(PW[v].min, Math.min(PW[v].max, n / 1000));
-    else if (k === 'c' && CATS.some(c => c.key === a)) o.cat = a; else if (k === 'r') o.dir = a === 'i' ? 'I' : 'A'; else if (k === 'n' && ['keten', 'hs', 'ms', 'ls'].includes(a)) o.level = a; else if (k === 'm' && has(METRICS, a) && VIEW_METRICS[v].includes(a)) o.metric = a;
+    else if (k === 'c' && CATS.some(c => c.key === a)) o.cat = a; else if (k === 'r') o.dir = a === 'i' ? 'I' : 'A'; else if (k === 'n' && ['keten', 'hs', 'ms', 'ls'].includes(a) && !(v === 'wachtrij' && a === 'keten')) o.level = a; else if (k === 'm' && has(METRICS, a) && VIEW_METRICS[v].includes(a)) o.metric = a;
     else if (k === 'u' && n < 24) o.hour = n; else if (k === 'y' && n >= 2026 && n <= 2036) o.year = n; else if (k === 'e' && o.sel && n < geo.gebied.length) o.sel.geb = n; else if (k === 'h' && n < geo.hex.n) o.sel = { hex: n, x: geo.hex.x[n], y: geo.hex.y[n] }; else if (k === 'g' && v === 'regio' && n < geo.gemeenten.length) o.gem = n; else if (k === 'p' && goedePlek(n, geo) && o.saved.length < 4 && !o.saved.includes(n)) o.saved.push(n);
     else if (k === 's') { const m = a.match(/^(5|10|18)x([012])x(0|5|10|15)$/); if (m) o.sc = { groei: m[1] / 10, vertraging: +m[2], flex: m[3] / 100 }; }
   }
